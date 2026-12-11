@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# env & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# uploaded / private files (D11: never served statically)
+uploads/*
+!uploads/.gitkeep
+apps/api/uploads/*
+!apps/api/uploads/.gitkeep
+
+# logs & tooling
+*.log
+.turbo/
+.DS_Store
+Thumbs.db
+.vercel/
+.idea/
+.vscode/*
+!.vscode/extensions.json

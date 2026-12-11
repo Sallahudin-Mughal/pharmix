@@ -1,0 +1,14 @@
+node_modules
+dist
+.next
+coverage
+.turbo
+pnpm-lock.yaml
+apps/api/prisma/migrations
+
+# The plan is a living document edited by hand — prettier would reflow its tables.
+Pharmacy-SaaS-Implementation-Plan.md
+
+# No prettier parser for these
+scripts/*.ps1
+scripts/*.sql

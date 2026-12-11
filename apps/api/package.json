@@ -1,0 +1,45 @@
+{
+  "name": "@pharmix/api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "start": "node dist/main.js",
+    "lint": "eslint \"src/**/*.ts\" \"prisma/**/*.ts\" --config ../../eslint.config.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "db:generate": "dotenv -e ../../.env -- prisma generate",
+    "db:migrate": "dotenv -e ../../.env -- tsx prisma/migrate.ts migrate dev",
+    "db:deploy": "dotenv -e ../../.env -- tsx prisma/migrate.ts migrate deploy",
+    "db:status": "dotenv -e ../../.env -- tsx prisma/migrate.ts migrate status",
+    "db:seed": "dotenv -e ../../.env -- tsx prisma/seed.ts",
+    "db:rls": "dotenv -e ../../.env -- tsx prisma/apply-rls.ts",
+    "db:studio": "dotenv -e ../../.env -- prisma studio",
+    "db:format": "prisma format"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.5",
+    "@nestjs/config": "^4.0.0",
+    "@nestjs/core": "^11.0.5",
+    "@nestjs/platform-express": "^11.0.5",
+    "@pharmix/shared": "workspace:*",
+    "@prisma/client": "^6.2.1",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.2",
+    "@nestjs/schematics": "^11.0.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.7",
+    "dotenv-cli": "^8.0.0",
+    "prisma": "^6.2.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

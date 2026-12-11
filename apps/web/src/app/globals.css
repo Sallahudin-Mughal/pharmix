@@ -1,0 +1,66 @@
+/* Loaded at runtime so a build never depends on Google Fonts being reachable. */
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-ivory-100 font-sans text-body text-charcoal-800;
+  }
+
+  ::selection {
+    background-color: var(--cobalt-100);
+    color: var(--charcoal-900);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--cobalt-500);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* One card, one border. Never a bordered card inside a bordered card. */
+  .surface {
+    @apply rounded-xl border border-line-soft bg-white shadow-sm;
+  }
+
+  .eyebrow {
+    @apply text-micro font-semibold uppercase text-charcoal-500;
+    letter-spacing: 0.09em;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rule {
+    @apply h-px w-full bg-line-soft;
+  }
+}
