@@ -31,3 +31,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# isolated local PostgreSQL cluster (scripts/local-db.ps1)
+.pgdata/
+.pgdata-*/

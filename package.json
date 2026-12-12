@@ -11,6 +11,7 @@
     "build": "turbo run build",
     "lint": "turbo run lint",
     "test": "turbo run test",
+    "test:integration": "pnpm --filter @pharmix/api test:integration",
     "typecheck": "turbo run typecheck",
     "format": "prettier --write .",
     "db:generate": "pnpm --filter @pharmix/api db:generate",
@@ -18,6 +19,11 @@
     "db:deploy": "pnpm --filter @pharmix/api db:deploy",
     "db:seed": "pnpm --filter @pharmix/api db:seed",
     "db:rls": "pnpm --filter @pharmix/api db:rls",
+    "db:start": "powershell -ExecutionPolicy Bypass -File scripts/local-db.ps1 start",
+    "db:stop": "powershell -ExecutionPolicy Bypass -File scripts/local-db.ps1 stop",
+    "db:status": "powershell -ExecutionPolicy Bypass -File scripts/local-db.ps1 status",
+    "db:bootstrap": "powershell -ExecutionPolicy Bypass -File scripts/local-db.ps1 bootstrap",
+    "db:reset": "powershell -ExecutionPolicy Bypass -File scripts/local-db.ps1 reset",
     "prepare": "husky"
   },
   "devDependencies": {

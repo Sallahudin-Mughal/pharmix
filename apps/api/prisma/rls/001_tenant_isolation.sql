@@ -20,11 +20,23 @@ CREATE POLICY tenant_isolation ON "tenants"
   WITH CHECK (id::text = current_setting('app.tenant_id', true));
 
 -- Every other tenant table uses the standard tenant_id column.
+-- `tenant_directory` is intentionally excluded: login needs the slug lookup
+-- before a tenant context exists, and the table holds no personal data.
 DO $$
 DECLARE
   target text;
 BEGIN
-  FOREACH target IN ARRAY ARRAY['users', 'refresh_tokens', 'audit_logs']
+  FOREACH target IN ARRAY ARRAY[
+    'users',
+    'refresh_tokens',
+    'audit_logs',
+    'password_reset_tokens',
+    'branches',
+    'user_branch_access',
+    'feature_flags',
+    'document_sequences',
+    'user_invites'
+  ]
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', target);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', target);

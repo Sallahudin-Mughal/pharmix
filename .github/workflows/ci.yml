@@ -13,7 +13,7 @@ jobs:
   verify:
     name: lint · typecheck · test · build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     services:
       postgres:
@@ -32,8 +32,9 @@ jobs:
 
     env:
       NODE_ENV: test
-      DATABASE_URL: postgresql://pharmix:pharmix@localhost:5432/pharmix?schema=public
-      MIGRATION_DATABASE_URL: postgresql://pharmix:pharmix@localhost:5432/pharmix?schema=public
+      # Runtime role (NOBYPASSRLS) and migration role mirror D10 locally.
+      DATABASE_URL: postgresql://pharma_app:pharma_app@localhost:5432/pharmix?schema=public
+      MIGRATION_DATABASE_URL: postgresql://pharma_owner:pharma_owner@localhost:5432/pharmix?schema=public
       JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-secret
       WEB_ORIGIN: http://localhost:3000
       NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
@@ -57,8 +58,33 @@ jobs:
       - name: Prisma client
         run: pnpm db:generate
 
+      - name: Create owner and runtime roles
+        env:
+          PGPASSWORD: pharmix
+        run: |
+          psql -h localhost -U pharmix -d pharmix -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE pharma_owner LOGIN PASSWORD 'pharma_owner' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE pharma_app LOGIN PASSWORD 'pharma_app' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          REVOKE ALL ON DATABASE pharmix FROM PUBLIC;
+          GRANT CONNECT, TEMPORARY ON DATABASE pharmix TO pharma_owner;
+          GRANT CONNECT ON DATABASE pharmix TO pharma_app;
+          ALTER SCHEMA public OWNER TO pharma_owner;
+          GRANT USAGE, CREATE ON SCHEMA public TO pharma_owner;
+          GRANT USAGE ON SCHEMA public TO pharma_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE pharma_owner IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO pharma_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE pharma_owner IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO pharma_app;
+          SQL
+
       - name: Migrations (proves the SQL applies to a clean database)
-        run: pnpm --filter @pharmix/api exec prisma migrate deploy
+        run: pnpm db:deploy
+
+      - name: Row-level security
+        run: pnpm db:rls
+
+      - name: Seed demo tenant
+        run: pnpm db:seed
 
       - name: Lint
         run: pnpm lint
@@ -69,5 +95,8 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Test
+      - name: Unit tests
         run: pnpm test
+
+      - name: Integration tests (two tenants, API + direct SQL isolation)
+        run: pnpm test:integration

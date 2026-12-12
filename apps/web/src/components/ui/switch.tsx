@@ -7,13 +7,34 @@ import { cn } from "@/lib/cn";
 export interface SwitchProps {
   label: string;
   description?: string;
+  /** Uncontrolled initial value. Ignored when `checked` is provided. */
   defaultChecked?: boolean;
+  /** Controlled value. Pair with `onCheckedChange`. */
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
   disabled?: boolean;
 }
 
-export function Switch({ label, description, defaultChecked = false, disabled }: SwitchProps) {
-  const [checked, setChecked] = useState(defaultChecked);
+export function Switch({
+  label,
+  description,
+  defaultChecked = false,
+  checked,
+  onCheckedChange,
+  disabled,
+}: SwitchProps) {
+  const [internal, setInternal] = useState(defaultChecked);
+  const isControlled = checked !== undefined;
+  const value = isControlled ? checked : internal;
   const id = useId();
+
+  function toggle() {
+    const next = !value;
+    if (!isControlled) {
+      setInternal(next);
+    }
+    onCheckedChange?.(next);
+  }
 
   return (
     <div className="flex items-start justify-between gap-6">
@@ -28,20 +49,20 @@ export function Switch({ label, description, defaultChecked = false, disabled }:
         id={id}
         type="button"
         role="switch"
-        aria-checked={checked}
+        aria-checked={value}
         aria-label={label}
         disabled={disabled}
-        onClick={() => setChecked((value) => !value)}
+        onClick={toggle}
         className={cn(
           "relative h-6 w-11 shrink-0 rounded-pill transition-colors duration-base ease-soft",
           "disabled:cursor-not-allowed disabled:opacity-45",
-          checked ? "bg-cobalt-500" : "bg-ivory-500",
+          value ? "bg-cobalt-500" : "bg-ivory-500",
         )}
       >
         <span
           className={cn(
             "absolute top-0.5 size-5 rounded-pill bg-white shadow-sm transition-[left] duration-base ease-soft",
-            checked ? "left-[22px]" : "left-0.5",
+            value ? "left-[22px]" : "left-0.5",
           )}
         />
       </button>

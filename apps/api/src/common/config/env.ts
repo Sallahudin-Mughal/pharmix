@@ -7,12 +7,35 @@ import { z } from "zod";
  * `validate` receives the merged object (process.env + .env files).
  */
 const envSchema = z.object({
+  TENANT_PLANS: z
+    .string()
+    .default("{}")
+    .transform((value, ctx) => {
+      try {
+        return z
+          .record(
+            z.string().uuid(),
+            z.enum(["RETAIL_BASIC", "RETAIL_PRO", "WHOLESALE", "ENTERPRISE"]),
+          )
+          .parse(JSON.parse(value));
+      } catch {
+        ctx.addIssue({
+          code: "custom",
+          message: "Expected a JSON map of tenant UUIDs to plan codes",
+        });
+        return z.NEVER;
+      }
+    }),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   MIGRATION_DATABASE_URL: z.string().min(1).optional(),
   PORT: z.coerce.number().int().positive().default(4000),
   WEB_ORIGIN: z.string().default("http://localhost:3000"),
-  JWT_SECRET: z.string().optional(),
+  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+  ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().positive().default(30),
+  INVITE_TTL_DAYS: z.coerce.number().int().positive().default(7),
   UPLOAD_DIR: z.string().default("./uploads"),
   UPLOAD_MAX_BYTES: z.coerce
     .number()
@@ -34,12 +57,6 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   }
 
   const env = parsed.data;
-
-  // Auth lands in Phase 2, but a production deploy without a secret is never
-  // acceptable — the API must not start.
-  if (env.NODE_ENV === "production" && (env.JWT_SECRET?.length ?? 0) < 32) {
-    throw new Error("JWT_SECRET must be at least 32 characters in production.");
-  }
 
   if (env.NODE_ENV === "production" && env.DATABASE_URL === env.MIGRATION_DATABASE_URL) {
     throw new Error(

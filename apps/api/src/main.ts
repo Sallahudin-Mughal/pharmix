@@ -3,6 +3,7 @@ import "reflect-metadata";
 import { ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
+import cookieParser from "cookie-parser";
 
 import { AppModule } from "./app.module";
 import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter";
@@ -17,6 +18,8 @@ async function bootstrap() {
 
   app.setGlobalPrefix("api/v1");
   app.enableShutdownHooks();
+  // Auth cookies are httpOnly; the web app never reads them from JavaScript.
+  app.use(cookieParser());
 
   app.enableCors({
     origin: (config.get<string>("WEB_ORIGIN") ?? "http://localhost:3000")

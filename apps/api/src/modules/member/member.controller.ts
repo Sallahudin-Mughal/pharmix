@@ -1,0 +1,45 @@
+import { Body, Controller, Get, Param, Patch, Post, Put, Req } from "@nestjs/common";
+import type { Request } from "express";
+
+import { RequirePermissions } from "../../common/auth/decorators";
+import { InviteMemberDto, SetBranchAccessDto, UpdateMemberDto } from "./dto/member.dto";
+import { MemberService } from "./member.service";
+
+@Controller("tenant/members")
+export class MemberController {
+  constructor(private readonly members: MemberService) {}
+
+  @RequirePermissions("member.view")
+  @Get()
+  async list() {
+    return { members: await this.members.list() };
+  }
+
+  @RequirePermissions("member.invite")
+  @Post("invite")
+  async invite(@Body() dto: InviteMemberDto, @Req() request: Request) {
+    return this.members.invite(dto, { ip: request.ip, userAgent: request.headers["user-agent"] });
+  }
+
+  @RequirePermissions("member.manage")
+  @Patch(":id")
+  async update(@Param("id") id: string, @Body() dto: UpdateMemberDto, @Req() request: Request) {
+    return this.members.update(id, dto, {
+      ip: request.ip,
+      userAgent: request.headers["user-agent"],
+    });
+  }
+
+  @RequirePermissions("member.manage")
+  @Put(":id/branches")
+  async setBranches(
+    @Param("id") id: string,
+    @Body() dto: SetBranchAccessDto,
+    @Req() request: Request,
+  ) {
+    return this.members.setBranches(id, dto, {
+      ip: request.ip,
+      userAgent: request.headers["user-agent"],
+    });
+  }
+}

@@ -1,8 +1,10 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { UserRole } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 
 import { JobRejectedError, JobService, type EnqueueOptions, type JobHandler } from "./job.service";
 import { JsonLogger } from "../logger/json.logger";
+import { TenantContext } from "../tenant/tenant-context";
 
 type JobStatus = "queued" | "running" | "done" | "failed";
 
@@ -29,6 +31,10 @@ export class SimpleJobService extends JobService implements OnModuleInit, OnModu
   private readonly jobs = new Map<string, JobRecord>();
   private timer?: NodeJS.Timeout;
   private ticking = false;
+
+  constructor(private readonly tenantContext: TenantContext) {
+    super();
+  }
 
   onModuleInit(): void {
     this.timer = setInterval(() => void this.tick(), TICK_MS);
@@ -114,12 +120,18 @@ export class SimpleJobService extends JobService implements OnModuleInit, OnModu
     job.attempt += 1;
 
     try {
-      await handler(job.payload, {
-        jobId: job.id,
-        tenantId: job.tenantId,
-        attempt: job.attempt,
-        enqueuedAt: job.enqueuedAt,
-      });
+      // D10: the handler runs with the job's tenant bound, so PrismaService.db
+      // is safe to use inside a job exactly like inside a request.
+      await this.tenantContext.run(
+        { tenantId: job.tenantId, userId: "system", role: UserRole.OWNER },
+        () =>
+          handler(job.payload, {
+            jobId: job.id,
+            tenantId: job.tenantId,
+            attempt: job.attempt,
+            enqueuedAt: job.enqueuedAt,
+          }),
+      );
       this.jobs.delete(job.id);
     } catch (error) {
       job.lastError = (error as Error).message;

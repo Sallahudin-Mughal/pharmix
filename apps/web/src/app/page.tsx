@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 
-import { FoundationBoard } from "@/features/foundation/foundation-board";
+import { HomeBoard } from "@/features/home/home-board";
 
 export const metadata: Metadata = {
-  title: "Foundation",
+  title: "Pharmacy software",
   description:
-    "Phase 1 foundation for Pharmix: monorepo, API, database, money handling, storage and jobs.",
+    "Pharmix: retail and wholesale pharmacy management with one calm workspace per pharmacy and a hard row-level tenant boundary.",
 };
 
 export default function HomePage() {
-  return <FoundationBoard />;
+  return <HomeBoard />;
 }

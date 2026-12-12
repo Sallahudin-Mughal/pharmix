@@ -34,7 +34,3 @@ export function Section({
     </section>
   );
 }
-
-export function SectionDivider() {
-  return <div className="rule" aria-hidden="true" />;
-}

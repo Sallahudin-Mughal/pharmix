@@ -29,19 +29,37 @@ enum UserStatus {
   SUSPENDED
 }
 
+enum DocumentType {
+  SALE
+  WSALE
+  PO
+  GRN
+  CREDIT_NOTE
+  CHALLAN
+  RECEIPT
+  TRANSFER
+}
+
 /// A tenant is one pharmacy business. `id` doubles as the RLS tenant key.
 model Tenant {
-  id                    String       @id @default(uuid()) @db.Uuid
-  name                  String       @db.VarChar(160)
-  slug                  String       @unique @db.VarChar(64)
-  businessType          BusinessType @default(RETAIL) @map("business_type")
-  fbrIntegrationRequired Boolean     @default(false) @map("fbr_integration_required")
-  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                     String       @id @default(uuid()) @db.Uuid
+  name                   String       @db.VarChar(160)
+  slug                   String       @unique @db.VarChar(64)
+  businessType           BusinessType @default(RETAIL) @map("business_type")
+  fbrIntegrationRequired Boolean      @default(false) @map("fbr_integration_required")
+  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  users         User[]
-  refreshTokens RefreshToken[]
-  auditLogs     AuditLog[]
+  users               User[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]
+  directory           TenantDirectory?
+  branches            Branch[]
+  userBranchAccess    UserBranchAccess[]
+  featureFlags        FeatureFlag[]
+  documentSequences   DocumentSequence[]
+  userInvites         UserInvite[]
 
   @@map("tenants")
 }
@@ -58,9 +76,12 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  refreshTokens RefreshToken[]
-  auditLogs     AuditLog[]
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]
+  branchAccess        UserBranchAccess[]
+  invites             UserInvite[]
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -86,6 +107,39 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
+/// Single-use password reset link. Only the SHA-256 hash of the token is stored.
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+/// Public lookup from a pharmacy code (slug) to its tenant.
+///
+/// Login happens before a tenant context exists, and `tenants` is protected by
+/// RLS. This table intentionally has **no RLS** and holds no personal data:
+/// only a slug and the tenant UUID, which the client already has to know.
+model TenantDirectory {
+  tenantId  String   @id @map("tenant_id") @db.Uuid
+  slug      String   @unique @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_directory")
+}
+
 /// Append-only. Golden rule 5: important actions are recorded here.
 model AuditLog {
   id          String   @id @default(uuid()) @db.Uuid
@@ -105,4 +159,128 @@ model AuditLog {
   @@index([tenantId, createdAt])
   @@index([tenantId, entityType, entityId])
   @@map("audit_logs")
+}
+
+/// A physical location of the business. Every tenant starts with one MAIN
+/// branch; documents (sales, purchases, …) are numbered per branch.
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(120)
+  code      String   @db.VarChar(16)
+  address   String?  @db.VarChar(400)
+  phone     String?  @db.VarChar(32)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userAccess        UserBranchAccess[]
+  documentSequences DocumentSequence[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive])
+  @@map("branches")
+}
+
+/// Global permission catalogue. A permission code is stable and used by both
+/// API guards and the web navigation. Not tenant data, so no RLS.
+model Permission {
+  code        String   @id @db.VarChar(80)
+  module      String   @db.VarChar(40)
+  description String   @db.VarChar(240)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+/// Role → permission matrix. Fixed roles come from the `UserRole` enum
+/// (D10: permissions are explicit, not hard-coded in controllers).
+model RolePermission {
+  role           UserRole
+  permissionCode String   @map("permission_code") @db.VarChar(80)
+
+  permission Permission @relation(fields: [permissionCode], references: [code], onDelete: Cascade)
+
+  @@id([role, permissionCode])
+  @@index([permissionCode])
+  @@map("role_permissions")
+}
+
+/// Which branches a staff member may work in. Owners and managers can see all
+/// branches; everyone else is limited to the rows here.
+model UserBranchAccess {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, branchId])
+  @@index([tenantId, branchId])
+  @@map("user_branch_access")
+}
+
+/// Per-tenant module switch. Phase 3 derives the defaults from `businessType`;
+/// Phase 11 plans will add plan-driven overrides on top.
+model FeatureFlag {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String   @db.VarChar(60)
+  enabled   Boolean  @default(true)
+  source    String   @default("BUSINESS_TYPE") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@map("feature_flags")
+}
+
+/// D5: document numbers are allocated inside the same transaction as the
+/// document, with `UPDATE … SET next_no = next_no + 1 RETURNING`.
+model DocumentSequence {
+  id         String       @id @default(uuid()) @db.Uuid
+  tenantId   String       @map("tenant_id") @db.Uuid
+  branchId   String       @map("branch_id") @db.Uuid
+  docType    DocumentType @map("doc_type")
+  fiscalYear String       @map("fiscal_year") @db.VarChar(9)
+  prefix     String       @db.VarChar(40)
+  nextNo     Int          @default(1) @map("next_no")
+  padding    Int          @default(6)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, branchId, docType, fiscalYear])
+  @@map("document_sequences")
+}
+
+/// Single-use invite link for a staff member. Like refresh/reset tokens, only
+/// the SHA-256 hash is stored.
+model UserInvite {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId])
+  @@index([expiresAt])
+  @@map("user_invites")
 }

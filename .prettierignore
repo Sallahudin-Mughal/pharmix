@@ -12,3 +12,5 @@ Pharmacy-SaaS-Implementation-Plan.md
 # No prettier parser for these
 scripts/*.ps1
 scripts/*.sql
+.env
+.env.example

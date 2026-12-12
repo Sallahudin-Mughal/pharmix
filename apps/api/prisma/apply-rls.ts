@@ -1,14 +1,15 @@
-import { readdir, readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-
-import { PrismaClient } from "@prisma/client";
 
 /**
  * Applies every `prisma/rls/*.sql` file in filename order.
  *
- * DDL cannot be parameterised, so this is the one deliberate use of
- * `$executeRawUnsafe` in the codebase: the input is a local, committed file,
- * never user data.
+ * The files contain multiple statements and dollar-quoted blocks, so they are
+ * handed to `prisma db execute` (which uses the simple query protocol) instead
+ * of `$executeRawUnsafe` (which only accepts one prepared statement). No raw
+ * SQL string ever goes through the Prisma Client, so the ESLint ban stays
+ * meaningful.
  */
 async function main() {
   const url = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -16,8 +17,8 @@ async function main() {
     throw new Error("Set MIGRATION_DATABASE_URL (or DATABASE_URL) before running db:rls");
   }
 
-  const prisma = new PrismaClient({ datasources: { db: { url } } });
   const directory = join(process.cwd(), "prisma", "rls");
+  const schema = join(process.cwd(), "prisma", "schema.prisma");
   const files = (await readdir(directory)).filter((file) => file.endsWith(".sql")).sort();
 
   if (files.length === 0) {
@@ -26,16 +27,26 @@ async function main() {
   }
 
   for (const file of files) {
-    const sql = await readFile(join(directory, file), "utf8");
-    // eslint-disable-next-line no-restricted-syntax -- local committed DDL, not user input
-    await prisma.$executeRawUnsafe(sql);
+    const result = spawnSync(
+      "pnpm",
+      ["exec", "prisma", "db", "execute", "--file", join(directory, file), "--schema", schema],
+      {
+        stdio: "inherit",
+        // DDL runs as the owner, never as the runtime role (D10).
+        env: { ...process.env, DATABASE_URL: url },
+        shell: process.platform === "win32",
+      },
+    );
+
+    if (result.status !== 0) {
+      throw new Error(`Failed to apply ${file} (exit ${result.status ?? "unknown"})`);
+    }
+
     console.log(`applied ${file}`);
   }
-
-  await prisma.$disconnect();
 }
 
-main().catch(async (error) => {
+main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
