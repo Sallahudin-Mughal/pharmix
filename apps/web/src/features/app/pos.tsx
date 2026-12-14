@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SearchField } from "@/components/ui/search-field";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { formatPKR, fromPaisa, toPaisa } from "@pharmix/shared";
 import { request, messageOf } from "@/lib/api";
 import { success } from "@/lib/notifications";
@@ -541,7 +542,7 @@ function Register({ branch, url }: { branch: string; url: string }) {
         >
           {pending > 0 && <p role="status">Checking barcode…</p>}
           {!results ? (
-            <p role="status">Loading medicines…</p>
+            <LoadingSkeleton label="Loading medicines" variant="products" />
           ) : !results.length ? (
             <div className="grid min-h-48 content-center justify-items-center gap-2 text-center md:min-h-96">
               <span className="mb-2 rounded-full bg-cobalt-50 p-4 text-cobalt-700">

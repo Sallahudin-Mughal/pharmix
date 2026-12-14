@@ -124,7 +124,30 @@ it("isolates purchasing and reconciles receipts, FIFO, credits and returns", asy
   );
   expect(paid.payments[0].paymentAllocationRows).toHaveLength(2);
   await post(pay, 400);
-  await post({ ...pay, grnId: second, amountPaisa: "20.04" });
+  const cheque = { ...pay, grnId: second, amountPaisa: "20.04", method: "Cheque" };
+  await post(cheque, 400);
+  await post({ ...cheque, chequeDate: "2026-12-15", chequeEncashDate: "2026-12-14" }, 400);
+  const paymentId = (
+    await post({ ...cheque, chequeDate: "2026-12-14", chequeEncashDate: "2026-12-15" })
+  ).body.id;
+  const pendingCheque = (await list()).payments.find(
+    (payment: { id: string }) => payment.id === paymentId,
+  );
+  expect(pendingCheque).toMatchObject({
+    chequeDate: "2026-12-14T00:00:00.000Z",
+    chequeEncashDate: "2026-12-15T00:00:00.000Z",
+    chequeClearedAt: null,
+  });
+  await post({ action: "clearCheque", paymentId });
+  const clearedCheque = (await list()).payments.find(
+    (payment: { id: string }) => payment.id === paymentId,
+  );
+  expect(clearedCheque.chequeClearedAt).toEqual(expect.any(String));
+  await post({ action: "clearCheque", paymentId });
+  const sameCheque = (await list()).payments.find(
+    (payment: { id: string }) => payment.id === paymentId,
+  );
+  expect(sameCheque.chequeClearedAt).toBe(clearedCheque.chequeClearedAt);
   const ret = {
     action: "return",
     supplierId,

@@ -177,6 +177,7 @@ model Medicine {
   hsCode                String?             @map("hs_code")
   unit                  String
   pricePaisa            BigInt              @map("price_paisa")
+  buyingPricePaisa      BigInt?             @map("buying_price_paisa")
   manufacturerId        String              @map("manufacturer_id") @db.Uuid
   manufacturer          Manufacturer        @relation(fields: [tenantId, manufacturerId], references: [tenantId, id], onDelete: NoAction)
   categoryId            String              @map("category_id") @db.Uuid
@@ -654,6 +655,9 @@ model Payment {
   collectedBy           String              @map("collected_by") @db.Uuid
   method                String
   amountPaisa           BigInt              @map("amount_paisa")
+  chequeDate            DateTime?           @map("cheque_date") @db.Date
+  chequeEncashDate      DateTime?           @map("cheque_encash_date") @db.Date
+  chequeClearedAt       DateTime?           @map("cheque_cleared_at") @db.Timestamptz(6)
   createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch                Branch              @relation(fields: [branchId], references: [id], onDelete: NoAction)

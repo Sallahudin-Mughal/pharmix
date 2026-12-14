@@ -55,7 +55,12 @@ export type Snapshot = {
   }[];
   payments: {
     id: string;
+    partyId: string;
     method: string;
+    amountPaisa: number;
+    chequeDate?: string | null;
+    chequeEncashDate?: string | null;
+    chequeClearedAt?: string | null;
     paymentAllocationRows: { documentId: string; amountPaisa: number }[];
   }[];
 };

@@ -1,6 +1,7 @@
 "use client";
 import { LedgerIcon, ActivityIcon, ArchiveIcon, BellIcon } from "@/components/ui/icons";
 import Link from "next/link";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import styles from "./overview.module.css";
 import { useEffect, useState } from "react";
 import { formatPKR } from "@pharmix/shared";
@@ -174,7 +175,7 @@ export function OverviewPanel({ branch }: { branch: string }) {
           {error}
         </p>
       )}
-      {!data && !error && <p role="status">Loading branch totals…</p>}
+      {!data && !error && <LoadingSkeleton label="Loading branch totals" variant="dashboard" />}
       {data && (
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

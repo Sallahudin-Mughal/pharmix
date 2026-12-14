@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { formatPKR, toPaisa } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
 import { DialogClose } from "@/components/ui/dialog-close";
@@ -93,10 +94,10 @@ export function Customers({
   choose: (c?: Customer) => void;
   close: () => void;
 }) {
-  const [rows, setRows] = useState<Customer[]>([]);
+  const [rows, setRows] = useState<Customer[]>();
   const { query, search, term } = useLocalSearch();
   const matches = useMemo(
-    () => rows.filter((c) => (c.name + " " + c.phone).toLowerCase().includes(term)),
+    () => (rows ?? []).filter((c) => (c.name + " " + c.phone).toLowerCase().includes(term)),
     [rows, term],
   );
   const [selected, select] = useState(initial);
@@ -106,7 +107,7 @@ export function Customers({
   const [busy, lock] = useState(false);
   const [revision, reload] = useState(0);
   const key = useRef("");
-  const active = rows.find((c) => c.id === selected);
+  const active = rows?.find((c) => c.id === selected);
   useEffect(() => {
     let live = true;
     request<Customer[]>(url + "/customers")
@@ -141,7 +142,7 @@ export function Customers({
     try {
       if (adding) {
         const c = await request<Customer>(url + "/customers", { body: Object.fromEntries(form) });
-        setRows((prev) => [c, ...prev]);
+        setRows((prev) => [c, ...(prev ?? [])]);
         search("");
         setAccount(undefined);
         select(c.id);
@@ -223,7 +224,8 @@ export function Customers({
             onChange={(e) => search(e.target.value)}
           />
           <div className="max-h-36 overflow-auto">
-            {!rows.length && <p>No customers yet.</p>}
+            {!rows && !error && <LoadingSkeleton label="Loading customers" columns={2} rows={2} />}
+            {rows?.length === 0 && <p>No customers yet.</p>}
             {matches.map((c) => (
               <button
                 key={c.id}
@@ -243,6 +245,9 @@ export function Customers({
               </button>
             ))}
           </div>
+          {active && !account && !error && (
+            <LoadingSkeleton label="Loading customer ledger" columns={3} rows={2} />
+          )}
           {active && account && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -438,6 +443,7 @@ export function Shifts({ url, close }: { url: string; close: () => void }) {
           {error}
         </p>
       )}
+      {!data && !error && <LoadingSkeleton label="Loading cashier shift" variant="form" rows={2} />}
       {data && (
         <>
           {active ? (

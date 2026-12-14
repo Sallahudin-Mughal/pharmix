@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { Field } from "@/components/ui/field";
 import { SearchField } from "@/components/ui/search-field";
 import { success } from "@/lib/notifications";
@@ -311,7 +312,7 @@ export function Receipts({
               <Paper key={size} size={size} receipt={receipt} />
             </>
           ) : (
-            !error && <p role="status">Loading receipt…</p>
+            !error && <LoadingSkeleton label="Loading receipt" variant="form" rows={4} />
           )}
         </>
       )}

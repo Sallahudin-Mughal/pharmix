@@ -30,6 +30,12 @@ class CatalogController {
     return this.catalog.save(body, id);
   }
 
+  @Delete("medicines/:id")
+  @RequirePermissions("catalog.manage")
+  removeMedicine(@Param("id") id: string) {
+    return this.catalog.removeMedicine(id);
+  }
+
   @Post("import")
   @RequirePermissions("catalog.manage")
   importRows(@Body() body: unknown) {

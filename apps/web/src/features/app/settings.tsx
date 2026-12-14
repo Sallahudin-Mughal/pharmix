@@ -1,4 +1,6 @@
 "use client";
+
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { success } from "@/lib/notifications";
 
 import { useEffect, useState } from "react";
@@ -73,7 +75,7 @@ export function Settings() {
   const [error, setError] = useState<string | null>(null);
 
   const canManage = can("settings.manage");
-  const [available, setAvailable] = useState<Partial<Record<FeatureKey, boolean>>>({});
+  const [available, setAvailable] = useState<Partial<Record<FeatureKey, boolean>> | null>();
   useEffect(() => {
     let active = true;
     featuresApi.list().then(
@@ -81,7 +83,10 @@ export function Settings() {
         if (active) setAvailable(result.available);
       },
       () => {
-        if (active) setError("Could not load available modules.");
+        if (active) {
+          setAvailable(null);
+          setError("Could not load available modules.");
+        }
       },
     );
     return () => {
@@ -185,7 +190,10 @@ export function Settings() {
                 Available modules depend on your saved business type and plan.
               </p>
               <div className="mt-4 space-y-4">
-                {FEATURE_LABELS.filter(({ key }) => available[key]).map((feature) => (
+                {available === undefined && (
+                  <LoadingSkeleton label="Loading modules" variant="form" rows={2} />
+                )}
+                {FEATURE_LABELS.filter(({ key }) => available?.[key]).map((feature) => (
                   <Switch
                     key={feature.key}
                     label={feature.label}

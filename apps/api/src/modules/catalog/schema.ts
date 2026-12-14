@@ -10,6 +10,10 @@ const name = z
 export const referenceInput = z.object({ name }).strict();
 export const id = z.string().uuid();
 export const group = z.enum(["manufacturer", "category", "taxCategory"]);
+const unitPrice = z
+  .string()
+  .trim()
+  .regex(/^\d{1,12}(\.\d{1,2})?$/, "Use a non-negative PKR amount with up to two decimals");
 export const search = z
   .object({
     q: z.string().trim().max(120).default(""),
@@ -34,10 +38,8 @@ export const medicine = z
     controlled: z.boolean().default(false),
     prescriptionRequired: z.boolean().default(false),
     isTaxInclusive: z.boolean().default(false),
-    price: z
-      .string()
-      .trim()
-      .regex(/^\d{1,12}(\.\d{1,2})?$/, "Use a non-negative PKR amount with up to two decimals"),
+    price: unitPrice,
+    buyingPrice: unitPrice.optional(),
     unit: name,
     globalId: id.nullish(),
     units: z

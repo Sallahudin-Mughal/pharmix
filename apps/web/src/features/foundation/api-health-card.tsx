@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIcon } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { getHealth, type HealthResponse } from "@/lib/api";
 
 type State =
@@ -53,7 +54,7 @@ export function ApiHealthCard() {
               healthy
                 ? "size-1.5 rounded-pill bg-success-500"
                 : state.kind === "loading"
-                  ? "size-1.5 animate-pulse rounded-pill bg-charcoal-400"
+                  ? "size-1.5 rounded-pill bg-charcoal-400"
                   : reachable
                     ? "size-1.5 rounded-pill bg-warning-500"
                     : "size-1.5 rounded-pill bg-danger-500"
@@ -65,14 +66,16 @@ export function ApiHealthCard() {
 
       <div className="px-5 py-4">
         {state.kind === "loading" ? (
-          <dl className="space-y-2.5">
-            {[0, 1, 2].map((row) => (
-              <div key={row} className="flex justify-between gap-4">
-                <span className="h-3 w-24 animate-pulse rounded-xs bg-ivory-200" />
-                <span className="h-3 w-32 animate-pulse rounded-xs bg-ivory-200" />
-              </div>
-            ))}
-          </dl>
+          <LoadingRegion label="Checking API health">
+            <div className="space-y-2.5">
+              {[0, 1, 2].map((row) => (
+                <div key={row} className="flex justify-between gap-4">
+                  <Skeleton className="h-3 w-24" />
+                  <Skeleton className="h-3 w-32" />
+                </div>
+              ))}
+            </div>
+          </LoadingRegion>
         ) : state.kind === "ok" ? (
           <dl className="space-y-2.5 text-small">
             <div className="flex justify-between gap-4">

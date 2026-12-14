@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import {
@@ -79,9 +80,7 @@ export function Documents() {
             The fiscal year runs July–June and resets the sequence.
           </p>
         </div>
-        <Badge tone="neutral">
-          {sequences === null ? "Loading" : `${sequences.length} sequences`}
-        </Badge>
+        {sequences !== null && <Badge tone="neutral">{sequences.length} sequences</Badge>}
       </header>
 
       {error ? (
@@ -97,14 +96,24 @@ export function Documents() {
           </div>
 
           {sequences === null ? (
-            <div className="divide-y divide-line-soft">
-              {[0, 1, 2].map((row) => (
-                <div key={row} className="animate-pulse px-5 py-4">
-                  <div className="h-4 w-48 rounded-xs bg-ivory-300" />
-                  <div className="mt-2 h-3 w-28 rounded-xs bg-ivory-200" />
+            !error && (
+              <LoadingRegion label="Loading document sequences">
+                <div className="divide-y divide-line-soft">
+                  {[0, 1, 2].map((row) => (
+                    <div
+                      key={row}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                    >
+                      <div className="space-y-2">
+                        <Skeleton className="h-4 w-36" />
+                        <Skeleton className="h-3 w-24" />
+                      </div>
+                      <Skeleton className="h-5 w-20 rounded-full" />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </LoadingRegion>
+            )
           ) : sequences.length === 0 ? (
             <p className="px-5 py-8 text-center text-small text-charcoal-500">
               No numbers allocated yet. Allocate the first one to start a sequence.

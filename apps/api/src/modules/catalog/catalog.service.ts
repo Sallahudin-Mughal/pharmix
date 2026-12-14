@@ -29,7 +29,7 @@ async function lists(tx: Tx) {
 }
 
 function prepare(item: Entry, references: Awaited<ReturnType<typeof lists>>, tenantId: string) {
-  const { manufacturer, category, taxCategory, price, units, ...fields } = item;
+  const { manufacturer, category, taxCategory, price, buyingPrice, units, ...fields } = item;
   function lookup(key: Group, value: string) {
     const match = references[key].find((row) => row.name === value);
     if (!match) throw new BadRequestException("Unknown " + key + ": " + value);
@@ -43,6 +43,7 @@ function prepare(item: Entry, references: Awaited<ReturnType<typeof lists>>, ten
       hsCode: item.hsCode ?? null,
       schedule: item.schedule ?? null,
       pricePaisa: toPaisa(price),
+      ...(buyingPrice === undefined ? {} : { buyingPricePaisa: toPaisa(buyingPrice) }),
       manufacturerId: lookup("manufacturer", manufacturer),
       categoryId: lookup("category", category),
       taxCategoryId: lookup("taxCategory", taxCategory),
@@ -78,6 +79,7 @@ export class CatalogService {
         return { items, total, more: offset + limit < total };
       }
       const total = await tx.medicine.count({ where });
+      const canManage = this.permissions.has(this.context.require().role, "catalog.manage");
       const rows = await tx.medicine.findMany({
         ...options,
         include: {
@@ -98,6 +100,9 @@ export class CatalogService {
         category: row.category.name,
         taxCategory: row.taxCategory.name,
         price: fromPaisa(row.pricePaisa),
+        ...(canManage && {
+          buyingPrice: row.buyingPricePaisa == null ? null : fromPaisa(row.buyingPricePaisa),
+        }),
         unit: row.unit,
         barcode: row.barcode,
         schedule: row.schedule,
@@ -126,6 +131,7 @@ export class CatalogService {
       tx: Tx,
       tenantId: string,
     ) => Promise<{ result: T; entityId?: string; details: Prisma.InputJsonObject }>,
+    referenceConflict = "Reference missing or still in use",
   ) {
     const { tenantId, userId } = this.context.require();
     try {
@@ -146,7 +152,7 @@ export class CatalogService {
         if (error.code === "P2002" || error.meta?.code === "23505")
           throw new ConflictException("Duplicate name, medicine or barcode");
         if (error.code === "P2003" || error.meta?.code === "23503")
-          throw new ConflictException("Reference missing or still in use");
+          throw new ConflictException(referenceConflict);
         if (error.code === "P2025") throw new NotFoundException("Catalog record not found");
       }
       throw error;
@@ -253,9 +259,31 @@ export class CatalogService {
           brand: item.brand,
           price: item.price,
           previousPrice: previous ? fromPaisa(previous.pricePaisa) : null,
+          ...(item.buyingPrice === undefined
+            ? {}
+            : {
+                buyingPrice: item.buyingPrice,
+                previousBuyingPrice:
+                  previous?.buyingPricePaisa == null ? null : fromPaisa(previous.buyingPricePaisa),
+              }),
         },
       };
     });
+  }
+
+  removeMedicine(recordId: string) {
+    const target = parse(id, recordId);
+    return this.change(
+      "MEDICINE_DELETED",
+      async (tx, tenantId) => {
+        const { brand, strength } = await tx.medicine.delete({
+          where: { tenantId, id: target },
+          select: { brand: true, strength: true },
+        });
+        return { result: { id: target }, entityId: target, details: { brand, strength } };
+      },
+      "This medicine is linked to stock, transactions, or pricing records and cannot be deleted.",
+    );
   }
 
   importRows(body: unknown) {

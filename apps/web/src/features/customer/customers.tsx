@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatPKR } from "@pharmix/shared";
 
 import { Alert } from "@/components/ui/alert";
+import { LoadingSkeleton, SkeletonRows } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -236,7 +237,7 @@ function Workspace({ branchId }: { branchId: string }) {
                     </option>
                   ))}
                 </select>
-                <p className="text-small text-charcoal-600" role="status">
+                <p className="text-small text-charcoal-600" role={loading ? undefined : "status"}>
                   {loading
                     ? "Updating…"
                     : data.total + (data.total === 1 ? " customer" : " customers")}
@@ -246,6 +247,7 @@ function Workspace({ branchId }: { branchId: string }) {
               <Directory
                 motion={slide}
                 page={data.page}
+                loading={loading}
                 rows={data.customers}
                 manage={manage}
                 onOpen={setOpenId}
@@ -270,7 +272,7 @@ function Workspace({ branchId }: { branchId: string }) {
               />
             </>
           ) : loading ? (
-            <p>Loading customers…</p>
+            <LoadingSkeleton label="Loading customers" columns={6} />
           ) : (
             <Button onClick={refresh}>Retry</Button>
           ))}
@@ -470,12 +472,14 @@ function Directory({
   motion,
   page,
   rows,
+  loading,
   manage,
   onOpen,
   onEdit,
   onBlock,
 }: {
   rows: CustomerRow[];
+  loading: boolean;
   motion: string | undefined;
   page: number;
   manage: boolean;
@@ -483,7 +487,7 @@ function Directory({
   onEdit: (customer: Customer) => void;
   onBlock: (customer: Customer, block: boolean) => Promise<void>;
 }) {
-  if (!rows.length) {
+  if (!rows.length && !loading) {
     return (
       <p className="py-6 text-center text-small text-charcoal-600">
         No customers match these filters.
@@ -507,92 +511,99 @@ function Directory({
             )}
           </tr>
         </thead>
-        <tbody key={page} className={`divide-y divide-line-soft ${motion}`}>
-          {rows.map((row) => (
-            <tr key={row.id} className="align-top hover:bg-ivory-100">
-              <th scope="row" className="min-w-48 px-3 py-4 [overflow-wrap:anywhere]">
-                <button
-                  className="text-left font-semibold text-cobalt-700 hover:underline"
-                  onClick={() => onOpen(row.id)}
-                >
-                  {row.name}
-                </button>
-                <p className="mt-1 text-[12px] font-normal text-charcoal-600">
-                  {TYPE_LABEL[row.customerType] ?? row.customerType} · {row.saleCount} sales
-                </p>
-              </th>
-              <td className="min-w-36 px-3 py-4 [overflow-wrap:anywhere]">
-                {row.phone || "—"}
-                <p className="mt-1 text-[12px] text-charcoal-600">
-                  {row.lastSaleAt ? "Last " + day(row.lastSaleAt) : "No sales yet"}
-                </p>
-              </td>
-              <td className="min-w-28 px-3 py-4">
-                {FILER_LABEL[row.filerStatus] ?? row.filerStatus}
-                <p className="mt-1 text-[12px] text-charcoal-600">NTN {row.ntn || "—"}</p>
-              </td>
-              <td className="min-w-36 px-3 py-4 [overflow-wrap:anywhere]">
-                {row.licenseNo || <span className="text-charcoal-500">Not recorded</span>}
-                {row.licenseExpiry && (
-                  <p className="mt-1 text-[12px] text-charcoal-600">Expires {row.licenseExpiry}</p>
-                )}
-              </td>
-              <td className="min-w-40 px-3 py-4">
-                <p className="font-semibold tabular-nums">{money(row.outstandingPaisa)}</p>
-                <Utilisation row={row} />
-                <p className="mt-1 text-[12px] text-charcoal-600">
-                  {row.creditDays === null ? "No terms" : row.creditDays + " days"}
-                </p>
-              </td>
-              <td className="min-w-32 px-3 py-4">
-                <StatusBadges row={row} />
-              </td>
-              <td className="px-3 py-4">
-                <div className={styles.actions}>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="w-9 px-0"
-                    aria-label={"View " + row.name}
-                    title="View ledger"
+        <tbody
+          key={loading ? "loading" : page}
+          className={`divide-y divide-line-soft ${loading ? "" : (motion ?? "")}`}
+        >
+          {loading && <SkeletonRows columns={7} label="Updating customer list" />}
+          {!loading &&
+            rows.map((row) => (
+              <tr key={row.id} className="align-top hover:bg-ivory-100">
+                <th scope="row" className="min-w-48 px-3 py-4 [overflow-wrap:anywhere]">
+                  <button
+                    className="text-left font-semibold text-cobalt-700 hover:underline"
                     onClick={() => onOpen(row.id)}
                   >
-                    <EyeIcon className="size-[18px] shrink-0" />
-                  </Button>
-                  {manage && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="w-9 px-0"
-                        aria-label={"Edit " + row.name}
-                        title="Edit customer"
-                        onClick={() => onEdit(row)}
-                      >
-                        <PencilIcon className="size-[18px] shrink-0" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className={
-                          "w-9 px-0 " + (row.blocked ? "text-success-500" : "text-danger-500")
-                        }
-                        aria-label={(row.blocked ? "Unblock " : "Block ") + row.name}
-                        title={row.blocked ? "Unblock account" : "Block account"}
-                        onClick={() => void onBlock(row, !row.blocked)}
-                      >
-                        {row.blocked ? (
-                          <UnlockIcon className="size-[18px] shrink-0" />
-                        ) : (
-                          <LockIcon className="size-[18px] shrink-0" />
-                        )}
-                      </Button>
-                    </>
+                    {row.name}
+                  </button>
+                  <p className="mt-1 text-[12px] font-normal text-charcoal-600">
+                    {TYPE_LABEL[row.customerType] ?? row.customerType} · {row.saleCount} sales
+                  </p>
+                </th>
+                <td className="min-w-36 px-3 py-4 [overflow-wrap:anywhere]">
+                  {row.phone || "—"}
+                  <p className="mt-1 text-[12px] text-charcoal-600">
+                    {row.lastSaleAt ? "Last " + day(row.lastSaleAt) : "No sales yet"}
+                  </p>
+                </td>
+                <td className="min-w-28 px-3 py-4">
+                  {FILER_LABEL[row.filerStatus] ?? row.filerStatus}
+                  <p className="mt-1 text-[12px] text-charcoal-600">NTN {row.ntn || "—"}</p>
+                </td>
+                <td className="min-w-36 px-3 py-4 [overflow-wrap:anywhere]">
+                  {row.licenseNo || <span className="text-charcoal-500">Not recorded</span>}
+                  {row.licenseExpiry && (
+                    <p className="mt-1 text-[12px] text-charcoal-600">
+                      Expires {row.licenseExpiry}
+                    </p>
                   )}
-                </div>
-              </td>
-            </tr>
-          ))}
+                </td>
+                <td className="min-w-40 px-3 py-4">
+                  <p className="font-semibold tabular-nums">{money(row.outstandingPaisa)}</p>
+                  <Utilisation row={row} />
+                  <p className="mt-1 text-[12px] text-charcoal-600">
+                    {row.creditDays === null ? "No terms" : row.creditDays + " days"}
+                  </p>
+                </td>
+                <td className="min-w-32 px-3 py-4">
+                  <StatusBadges row={row} />
+                </td>
+                <td className="px-3 py-4">
+                  <div className={styles.actions}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="w-9 px-0"
+                      aria-label={"View " + row.name}
+                      title="View ledger"
+                      onClick={() => onOpen(row.id)}
+                    >
+                      <EyeIcon className="size-[18px] shrink-0" />
+                    </Button>
+                    {manage && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="w-9 px-0"
+                          aria-label={"Edit " + row.name}
+                          title="Edit customer"
+                          onClick={() => onEdit(row)}
+                        >
+                          <PencilIcon className="size-[18px] shrink-0" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className={
+                            "w-9 px-0 " + (row.blocked ? "text-success-500" : "text-danger-500")
+                          }
+                          aria-label={(row.blocked ? "Unblock " : "Block ") + row.name}
+                          title={row.blocked ? "Unblock account" : "Block account"}
+                          onClick={() => void onBlock(row, !row.blocked)}
+                        >
+                          {row.blocked ? (
+                            <UnlockIcon className="size-[18px] shrink-0" />
+                          ) : (
+                            <LockIcon className="size-[18px] shrink-0" />
+                          )}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
         </tbody>
       </table>
     </div>
@@ -617,7 +628,7 @@ function AgingView({ branchId }: { branchId: string }) {
     };
   }, [branchId]);
   if (error) return <Alert tone="danger">{error}</Alert>;
-  if (!report) return <p>Loading aging report…</p>;
+  if (!report) return <LoadingSkeleton label="Loading aging report" columns={6} />;
   const buckets = ["0-30", "31-60", "61-90", "90+"] as const;
   const csv = [
     ["Customer", "Phone", "Terms", ...buckets, "Total", "Invoices"],
@@ -766,7 +777,7 @@ function RemindersView({ branchId }: { branchId: string }) {
         </label>
       </div>
       {!data ? (
-        <p>Loading reminders…</p>
+        !error && <LoadingSkeleton label="Loading reminders" columns={5} />
       ) : (
         <>
           <ReminderTable title="Expired" tone="danger" rows={data.expired} />
@@ -929,7 +940,7 @@ function CustomerDetailPanel({
     >
       {error && <Alert tone="danger">{error}</Alert>}
       {!detail ? (
-        !error && <p>Loading customer…</p>
+        !error && <LoadingSkeleton label="Loading customer" variant="form" />
       ) : (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">

@@ -4,6 +4,7 @@ import { success } from "@/lib/notifications";
 import { useCallback, useEffect, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
+import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -72,7 +73,7 @@ export function Members() {
             available; branch access decides where they can work.
           </p>
         </div>
-        <Badge tone="neutral">{members === null ? "Loading" : `${members.length} accounts`}</Badge>
+        {members !== null && <Badge tone="neutral">{members.length} accounts</Badge>}
       </header>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -87,14 +88,24 @@ export function Members() {
           </div>
 
           {members === null && !error ? (
-            <div className="divide-y divide-line-soft">
-              {[0, 1, 2].map((row) => (
-                <div key={row} className="flex animate-pulse items-center gap-4 px-5 py-4">
-                  <div className="size-9 rounded-pill bg-ivory-300" />
-                  <div className="h-3.5 w-40 rounded-xs bg-ivory-300" />
-                </div>
-              ))}
-            </div>
+            <LoadingRegion label="Loading members">
+              <div className="divide-y divide-line-soft">
+                {[0, 1, 2, 3].map((row) => (
+                  <div
+                    key={row}
+                    className="grid grid-cols-1 items-center gap-4 px-5 py-4 sm:grid-cols-[1.5fr_0.9fr_0.9fr_1fr]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Skeleton className="size-9 shrink-0 rounded-full" />
+                      <Skeleton className="h-3.5 w-28 max-w-full" />
+                    </div>
+                    <Skeleton className="hidden h-5 w-3/5 rounded-full sm:block" />
+                    <Skeleton className="hidden h-3 w-3/4 sm:block" />
+                    <Skeleton className="hidden h-3 w-2/3 sm:block" />
+                  </div>
+                ))}
+              </div>
+            </LoadingRegion>
           ) : null}
 
           <ul className="divide-y divide-line-soft">

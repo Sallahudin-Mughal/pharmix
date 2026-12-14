@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { catalog, groupKeys, groups, type Group } from "./data";
 import { success } from "@/lib/notifications";
 
@@ -18,7 +19,7 @@ const required = [
   "price",
 ];
 const flags = ["controlled", "prescriptionRequired", "isTaxInclusive"];
-const columns = [...required, "barcode", "hsCode", "schedule", ...flags, "units"];
+const columns = [...required, "buyingPrice", "barcode", "hsCode", "schedule", ...flags, "units"];
 async function read(file: File) {
   if (file.size > 10 * 1024 * 1024) throw Error("File exceeds 10 MB");
   const rows: unknown[][] = file.name.toLowerCase().endsWith(".xlsx")
@@ -162,8 +163,9 @@ export function ImportPanel({
       <h2 className="text-h3 font-semibold">Import medicines</h2>
       <p className="text-small">
         CSV or Excel (.xlsx), first sheet, up to 10,000 rows. Match names in Lists exactly. Keep
-        barcodes as text. Enter pack sizes as Strip=10|Box=100. Use true or false for flags.
-        Existing medicines are skipped.
+        barcodes as text. Enter pack sizes as Strip=10|Box=100. Use true or false for flags. Use
+        price for the selling price and buyingPrice for the buying price, both per smallest unit in
+        PKR. Existing medicines are skipped.
       </p>
       <a
         className="block font-semibold text-cobalt-700"
@@ -174,7 +176,10 @@ export function ImportPanel({
       </a>
       <input
         aria-label="Medicine file"
-        className="block w-full rounded-md border border-dashed border-line-strong p-4 text-small file:mr-3 file:cursor-pointer file:font-semibold file:text-cobalt-700"
+        className={cn(
+          "block w-full rounded-md border border-dashed p-4 text-small file:mr-3 file:cursor-pointer file:font-semibold file:text-cobalt-700",
+          file ? "border-[var(--success-accent)]" : "border-line-strong",
+        )}
         type="file"
         accept=".csv,.xlsx"
         disabled={busy}
@@ -185,9 +190,11 @@ export function ImportPanel({
           setStatus("");
         }}
       />
-      <Button type="button" onClick={() => upload()} disabled={busy || !file}>
-        Import file
-      </Button>
+      <div className="flex justify-end">
+        <Button type="button" onClick={() => upload()} disabled={busy || !file}>
+          Import file
+        </Button>
+      </div>
       <p role="status">{status}</p>
       {missing.length > 0 && (
         <div className="space-y-3 rounded-lg border border-line-soft p-3 text-small">

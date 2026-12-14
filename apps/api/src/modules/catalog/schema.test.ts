@@ -14,6 +14,10 @@ it("requires a tax category and exact PKR price", () => {
   expect(medicine.safeParse(data).success).toBe(false);
   expect(medicine.safeParse({ ...data, taxCategory: "Test" }).success).toBe(true);
   expect(medicine.safeParse({ ...data, taxCategory: "Test", price: "12.501" }).success).toBe(false);
+  expect(medicine.safeParse({ ...data, taxCategory: "Test", buyingPrice: "0" }).success).toBe(true);
+  for (const buyingPrice of ["-1", "12.501"]) {
+    expect(medicine.safeParse({ ...data, taxCategory: "Test", buyingPrice }).success).toBe(false);
+  }
 });
 it("rejects reversed dates", () => {
   expect(

@@ -14,16 +14,24 @@ export function success(titleText: string) {
   });
 }
 
-export async function confirmArchive(name: string) {
+async function confirmDanger(titleText: string, text: string, confirmButtonText: string) {
   const result = await Swal.fire({
     icon: "warning",
     iconColor: "var(--warning-accent)",
-    titleText: "Archive supplier?",
-    text: name,
+    titleText,
+    text,
     showCancelButton: true,
-    confirmButtonText: "Archive",
+    confirmButtonText,
     confirmButtonColor: "var(--danger-500)",
     focusCancel: true,
   });
   return result.isConfirmed;
+}
+
+export function confirmArchive(name: string) {
+  return confirmDanger("Archive supplier?", name, "Archive");
+}
+
+export function confirmMedicineDeletion(name: string) {
+  return confirmDanger("Delete medicine?", `${name} will be removed from your catalog.`, "Delete");
 }

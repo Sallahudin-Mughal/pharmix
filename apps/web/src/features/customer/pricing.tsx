@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { formatPKR } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
 import { Field, RequiredMark } from "@/components/ui/field";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { SearchField, useLocalSearch } from "@/components/ui/search-field";
 import { Alert } from "@/components/ui/alert";
 import { request, messageOf } from "@/lib/api";
@@ -24,9 +25,11 @@ type Data = {
   medicines: {
     id: string;
     brand: string;
+    generic: string;
     strength: string;
     form: string;
     unit: string;
+    pricePaisa: number;
     barcode: string | null;
     manufacturer: { name: string };
   }[];
@@ -102,6 +105,9 @@ function Workspace({ url }: { url: string }) {
   const [modal, open] = useState<Action>();
   const [customer, setCustomer] = useState("");
   const [list, setList] = useState("");
+  const [rateMedicineId, setRateMedicineId] = useState("");
+  const [effective, setEffective] = useState("");
+  const [rateDraft, setRateDraft] = useState<string | null>(null);
   const [error, fail] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, reload] = useState(0);
@@ -127,6 +133,9 @@ function Workspace({ url }: { url: string }) {
     fail("");
     quote(undefined);
     setList(listId);
+    setRateMedicineId("");
+    setEffective(data?.today ?? "");
+    setRateDraft(null);
     setCustomer(customerId);
     open(action);
   }
@@ -152,6 +161,10 @@ function Workspace({ url }: { url: string }) {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
     const body: Record<string, unknown> = { action: modal, ...Object.fromEntries(fields) };
+    if (modal === "rate" && !rateMedicineId) {
+      fail("Select a medicine before saving.");
+      return;
+    }
     if (modal === "list") {
       body.isDefault = fields.has("isDefault");
       if (!body.source) delete body.source;
@@ -166,7 +179,7 @@ function Workspace({ url }: { url: string }) {
     return error ? (
       <Button onClick={() => reload((n) => n + 1)}>{error} · Retry</Button>
     ) : (
-      <p>Loading pricing…</p>
+      <LoadingSkeleton label="Loading pricing" toolbar columns={5} />
     );
   const lists = new Map(data.lists.map((l) => [l.id, l.name]));
   const meds = new Map(
@@ -178,6 +191,12 @@ function Workspace({ url }: { url: string }) {
     ]),
   );
   const clients = new Map(data.customers.map((c) => [c.id, c.name + " " + c.phone]));
+  const rateMedicine = data.medicines.find((m) => m.id === rateMedicineId);
+  const listRate = data.rates.find(
+    (r) =>
+      r.medicineId === rateMedicineId && r.listId === list && r.effective.slice(0, 10) <= effective,
+  );
+  const suggestedRate = listRate?.rate ?? rateMedicine?.pricePaisa ?? 0;
   const selected = data.customers.find((c) => c.id === customer);
   const fallback = data.lists.find((l) => l.isDefault)?.name;
   const headers = [
@@ -482,7 +501,11 @@ function Workspace({ url }: { url: string }) {
                     className={selectStyle}
                     required={modal !== "assign"}
                     name="listId"
-                    defaultValue={list}
+                    value={list}
+                    onChange={(event) => {
+                      setList(event.target.value);
+                      setRateDraft(null);
+                    }}
                   >
                     <option value="">
                       {modal === "assign" ? "Use default" : "Select price list"}
@@ -495,7 +518,18 @@ function Workspace({ url }: { url: string }) {
                   </select>
                 </label>
               )}
-              {medicine && (
+              {modal === "rate" && (
+                <RateMedicinePicker
+                  medicines={data.medicines}
+                  labels={meds}
+                  value={rateMedicineId}
+                  onSelect={(id) => {
+                    setRateMedicineId(id);
+                    setRateDraft(null);
+                  }}
+                />
+              )}
+              {medicine && modal !== "rate" && (
                 <label className="block">
                   Medicine / base unit <RequiredMark />
                   <select className={selectStyle} name="medicineId" required defaultValue="">
@@ -517,12 +551,22 @@ function Workspace({ url }: { url: string }) {
                     name="rate"
                     step="0.01"
                     min="0.01"
+                    value={rateDraft ?? (suggestedRate > 0 ? (suggestedRate / 100).toFixed(2) : "")}
+                    onChange={(event) => setRateDraft(event.target.value)}
+                    hint={
+                      rateMedicine
+                        ? listRate
+                          ? "Prefilled from the effective price-list rate per base unit."
+                          : "Prefilled from the catalog price per base unit when available."
+                        : undefined
+                    }
                   />
                   <Field
                     label="Effective from"
                     name="effective"
                     type="date"
-                    defaultValue={data.today}
+                    value={effective}
+                    onChange={(event) => setEffective(event.target.value)}
                     required
                   />
                   <p className="text-small">
@@ -641,6 +685,102 @@ function Workspace({ url }: { url: string }) {
             </Button>
           </form>
         </Panel>
+      )}
+    </div>
+  );
+}
+
+function RateMedicinePicker({
+  medicines,
+  labels,
+  value,
+  onSelect,
+}: {
+  medicines: Data["medicines"];
+  labels: Map<string, string>;
+  value: string;
+  onSelect: (id: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const search = useLocalSearch();
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const matches = medicines.filter((m) =>
+    ((labels.get(m.id) ?? "") + " " + (m.generic ?? "")).toLowerCase().includes(search.term),
+  );
+
+  function close() {
+    setExpanded(false);
+    search.search("");
+  }
+
+  return (
+    <div
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) close();
+      }}
+      onKeyDown={(event) => {
+        if (expanded && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <span id={id + "-label"} className="block text-small font-semibold">
+        Medicine / base unit <RequiredMark />
+      </span>
+      <input type="hidden" name="medicineId" value={value} />
+      <button
+        ref={trigger}
+        type="button"
+        className={selectStyle + " flex items-center justify-between gap-3 px-3 text-left"}
+        aria-labelledby={id + "-label " + id + "-value"}
+        aria-expanded={expanded}
+        aria-controls={expanded ? id + "-choices" : undefined}
+        onClick={() => (expanded ? close() : setExpanded(true))}
+      >
+        <span id={id + "-value"} className="truncate">
+          {labels.get(value) ?? "Select medicine"}
+        </span>
+        <span aria-hidden="true">⌄</span>
+      </button>
+      {expanded && (
+        <div id={id + "-choices"} className="mt-2 space-y-2 rounded-xl border border-line-soft p-2">
+          <SearchField
+            autoFocus
+            placeholder="Search by name or barcode"
+            value={search.query}
+            onChange={(event) => search.search(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.preventDefault();
+            }}
+          />
+          <div className="max-h-56 overflow-y-auto">
+            {matches.slice(0, 50).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="block w-full rounded-lg px-3 py-2 text-left text-small hover:bg-cobalt-50 focus-visible:bg-cobalt-50"
+                aria-pressed={value === m.id}
+                onClick={() => {
+                  onSelect(m.id);
+                  close();
+                  trigger.current?.focus();
+                }}
+              >
+                {labels.get(m.id)}
+              </button>
+            ))}
+            {!matches.length && <p className="px-3 py-2 text-small">No medicines match.</p>}
+          </div>
+          {matches.length > 50 && (
+            <p className="px-3 text-xs text-charcoal-600">
+              Showing 50 results. Refine your search.
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

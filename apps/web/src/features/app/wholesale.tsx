@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatPKR } from "@pharmix/shared";
 import { request, messageOf } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { Alert } from "@/components/ui/alert";
 import { SearchField, useLocalSearch } from "@/components/ui/search-field";
 import { useSession } from "./session";
@@ -209,7 +210,7 @@ function Workspace({ branchId }: { branchId: string }) {
             Retry
           </Button>
         ) : (
-          <p>Loading wholesale invoicing…</p>
+          <LoadingSkeleton label="Loading wholesale invoicing" variant="form" rows={6} />
         ))}
       {data && (
         <fieldset disabled={busy} className="surface min-w-0 space-y-5 p-4 sm:p-6">

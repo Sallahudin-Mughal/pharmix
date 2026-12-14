@@ -5,6 +5,7 @@ import { SEARCH_DELAY_MS, SearchField } from "@/components/ui/search-field";
 import { BrandLink } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Field, RequiredMark } from "@/components/ui/field";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { PlusIcon } from "@/components/ui/icons";
 import { ApiError, messageOf, request } from "@/lib/api";
 import { success } from "@/lib/notifications";
@@ -409,6 +410,9 @@ export default function PlatformPage() {
                   Search
                 </Button>
               </form>
+              {!directory && busy && !error && (
+                <LoadingSkeleton label="Loading pharmacies" columns={7} />
+              )}
               {directory && (
                 <>
                   <div className="overflow-x-auto rounded-lg border border-line-soft">

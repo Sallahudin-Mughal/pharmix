@@ -184,9 +184,11 @@ export class PricingController {
         select: {
           id: true,
           brand: true,
+          generic: true,
           strength: true,
           form: true,
           unit: true,
+          pricePaisa: true,
           barcode: true,
           manufacturer: { select: { name: true } },
         },

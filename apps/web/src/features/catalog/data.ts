@@ -29,6 +29,7 @@ export type Medicine = {
   taxCategory?: string;
   unit?: string;
   price?: string;
+  buyingPrice?: string | null;
   globalId?: string | null;
   schedule?: string | null;
   controlled?: boolean;

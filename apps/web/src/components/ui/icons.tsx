@@ -46,6 +46,12 @@ export const EyeIcon = (props: IconProps) => (
   </Svg>
 );
 
+export const TrashIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6" />
+  </Svg>
+);
+
 export const LockIcon = (props: IconProps) => (
   <Svg {...props}>
     <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
@@ -106,6 +112,19 @@ export const ArrowRightIcon = (props: IconProps) => (
   <Svg {...props}>
     <path d="M5 12h14" />
     <path d="m13 6 6 6-6 6" />
+  </Svg>
+);
+
+export const CalendarIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="4" y="6" width="16" height="15" rx="2" />
+    <path d="M8 3v6m8-6v6M4 11h16" />
+  </Svg>
+);
+
+export const ChevronIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="m9 6 6 6-6 6" />
   </Svg>
 );
 

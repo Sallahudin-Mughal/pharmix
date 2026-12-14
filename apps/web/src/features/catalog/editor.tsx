@@ -20,7 +20,8 @@ const fields = {
   form: "Dosage form",
   strength: "Strength",
   unit: "Smallest unit",
-  price: "Price per smallest unit (PKR)",
+  buyingPrice: "Buying price per smallest unit (PKR)",
+  price: "Selling price per smallest unit (PKR)",
   barcode: "Barcode",
   schedule: "Schedule",
   hsCode: "HS code",
@@ -28,7 +29,7 @@ const fields = {
 const flags = {
   controlled: "Controlled drug",
   prescriptionRequired: "Prescription required",
-  isTaxInclusive: "Price includes tax",
+  isTaxInclusive: "Selling price includes tax",
 };
 export function Editor({
   item,
@@ -221,42 +222,40 @@ export function Editor({
                       {issues[id]}
                     </p>
                   )}
-                  <MedicineFields item={item} refs={refs} />
+                  <MedicineFields item={item} refs={refs} creating={shared || !item.id} />
                 </fieldset>
                 {multiple && index < rows.length - 1 && <hr className="my-6 border-line-soft" />}
               </form>
             ))}
           </div>
         </div>
-        <footer className="shrink-0 border-t border-line-soft px-4 py-3 sm:px-7">
-          {!csv && (multiple ? status : error) && (
-            <p role="alert" className="mb-2 max-h-16 overflow-auto text-small text-danger-500">
-              {multiple ? status : error}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {multiple && (
-              <Button
-                size="sm"
-                variant="mist"
-                className="mr-auto"
-                disabled={locked}
-                onClick={() => {
-                  setRows([...rows, nextId.current++]);
-                  setStatus("");
-                  requestAnimationFrame(() =>
-                    body.current
-                      ?.querySelector<HTMLInputElement>('form:last-child input[name="brand"]')
-                      ?.focus(),
-                  );
-                }}
-              >
-                + Add another
-              </Button>
+        {!csv && (
+          <footer className="shrink-0 border-t border-line-soft px-4 py-3 sm:px-7">
+            {(multiple ? status : error) && (
+              <p role="alert" className="mb-2 max-h-16 overflow-auto text-small text-danger-500">
+                {multiple ? status : error}
+              </p>
             )}
-            {csv ? (
-              <DialogClose disabled={locked} onClick={cancel} />
-            ) : (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {multiple && (
+                <Button
+                  size="sm"
+                  variant="mist"
+                  className="mr-auto"
+                  disabled={locked}
+                  onClick={() => {
+                    setRows([...rows, nextId.current++]);
+                    setStatus("");
+                    requestAnimationFrame(() =>
+                      body.current
+                        ?.querySelector<HTMLInputElement>('form:last-child input[name="brand"]')
+                        ?.focus(),
+                    );
+                  }}
+                >
+                  + Add another
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 className={multiple ? "hidden sm:inline-flex" : undefined}
@@ -265,14 +264,12 @@ export function Editor({
               >
                 Cancel
               </Button>
-            )}
-            {!csv && (
               <Button disabled={locked || !!missing.length} onClick={submit}>
                 {locked ? "Saving…" : multiple ? "Save all (" + rows.length + ")" : "Save medicine"}
               </Button>
-            )}
-          </div>
-        </footer>
+            </div>
+          </footer>
+        )}
       </div>
     </dialog>
   );
@@ -285,6 +282,7 @@ function readMedicine(form: HTMLFormElement) {
     ...Object.fromEntries(
       Object.keys(fields)
         .concat(groupKeys)
+        .filter((key) => key !== "buyingPrice" || data.get(key))
         .map((key) => [key, data.get(key) || null]),
     ),
     ...Object.fromEntries(Object.keys(flags).map((key) => [key, data.has(key)])),
@@ -292,22 +290,36 @@ function readMedicine(form: HTMLFormElement) {
   };
 }
 
-function MedicineFields({ item, refs }: { item: Partial<Medicine>; refs: References }) {
+function MedicineFields({
+  item,
+  refs,
+  creating,
+}: {
+  item: Partial<Medicine>;
+  refs: References;
+  creating: boolean;
+}) {
   const [units, setUnits] = useState(item.units ?? []);
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {Object.entries(fields).map(([key, label]) => (
-          <Field
-            key={key}
-            name={key}
-            label={label}
-            maxLength={120}
-            required={!["schedule", "hsCode", "barcode"].includes(key)}
-            defaultValue={String(item[key as keyof Medicine] ?? "")}
-            inputMode={key === "price" ? "decimal" : undefined}
-          />
-        ))}
+        {Object.entries(fields).map(([key, label]) => {
+          const isPrice = key === "price" || key === "buyingPrice";
+          return (
+            <Field
+              key={key}
+              name={key}
+              label={label}
+              maxLength={120}
+              required={
+                key === "buyingPrice" ? creating : !["schedule", "hsCode", "barcode"].includes(key)
+              }
+              defaultValue={String(item[key as keyof Medicine] ?? "")}
+              inputMode={isPrice ? "decimal" : undefined}
+              pattern={isPrice ? "[0-9]{1,12}(\\.[0-9]{1,2})?" : undefined}
+            />
+          );
+        })}
         {groupKeys.map((key) => (
           <label key={key} className={labelStyle}>
             {groups[key]} <RequiredMark />

@@ -53,7 +53,10 @@ const command = z.discriminatedUnion("action", [
     grnId: id.optional(),
     method: z.enum(["Cash", "Bank", "Cheque"]),
     amountPaisa: positive,
+    chequeDate: z.string().date().optional(),
+    chequeEncashDate: z.string().date().optional(),
   }),
+  z.object({ action: z.literal("clearCheque"), paymentId: id }),
   z.object({
     action: z.literal("return"),
     supplierId: id,
@@ -87,46 +90,51 @@ class Purchasing {
     private readonly audit: AuditService,
   ) {}
   @Get()
-  list(@Param("branch") branch: string) {
+  async list(@Param("branch") branch: string) {
     const branchId = parse(id, branch);
     const { tenantId } = this.context.require();
-    return this.db.withTenant(tenantId, async (tx) => {
-      check(
-        await tx.branch.findFirst({ where: { id: branchId, isActive: true } }),
-        "Invalid branch",
-      );
-      const where = { branchId };
-      const orderBy = { createdAt: "desc" } as const;
-      return toJsonSafe({
-        suppliers: await tx.supplier.findMany({
-          where: { archived: false },
-          orderBy: { name: "asc" },
-        }),
-        orders: await tx.purchaseOrder.findMany({
-          where,
-          orderBy,
-          include: { purchaseOrderItemRows: true },
-        }),
-        receipts: await tx.grn.findMany({ where, orderBy }),
-        batches: await tx.stockBatch.findMany({
-          where: { ...where, item: { isNot: null } },
-          orderBy,
-          include: {
-            item: true,
-            medicine: { select: { brand: true, strength: true, unit: true } },
-          },
-        }),
-        ledger: await tx.ledgerEntry.findMany({
-          where: { ...where, partyType: "SUPPLIER" },
-          orderBy,
-        }),
-        payments: await tx.payment.findMany({
-          where: { ...where, partyType: "SUPPLIER" },
-          include: { paymentAllocationRows: true },
-          orderBy,
-        }),
-      });
-    });
+    const snapshot = await this.db.withTenant(
+      tenantId,
+      async (tx) => {
+        check(
+          await tx.branch.findFirst({ where: { id: branchId, isActive: true } }),
+          "Invalid branch",
+        );
+        const where = { branchId };
+        const orderBy = { createdAt: "desc" } as const;
+        return {
+          suppliers: await tx.supplier.findMany({
+            where: { archived: false },
+            orderBy: { name: "asc" },
+          }),
+          orders: await tx.purchaseOrder.findMany({
+            where,
+            orderBy,
+            include: { purchaseOrderItemRows: true },
+          }),
+          receipts: await tx.grn.findMany({ where, orderBy }),
+          batches: await tx.stockBatch.findMany({
+            where: { ...where, item: { isNot: null } },
+            orderBy,
+            include: {
+              item: true,
+              medicine: { select: { brand: true, strength: true, unit: true } },
+            },
+          }),
+          ledger: await tx.ledgerEntry.findMany({
+            where: { ...where, partyType: "SUPPLIER" },
+            orderBy,
+          }),
+          payments: await tx.payment.findMany({
+            where: { ...where, partyType: "SUPPLIER" },
+            include: { paymentAllocationRows: true },
+            orderBy,
+          }),
+        };
+      },
+      { timeout: 15000 },
+    );
+    return toJsonSafe(snapshot);
   }
   @Post()
   write(@Param("branch") branch: string, @Body() body: unknown) {
@@ -166,6 +174,25 @@ class Purchasing {
           (await tx.supplier.create({ data: { tenantId, ...data, archived: false } })).id,
         );
       }
+      if (c.action === "clearCheque") {
+        const where = {
+          ...scope,
+          id: c.paymentId,
+          partyType: "SUPPLIER",
+          method: "Cheque",
+          chequeEncashDate: { not: null },
+        };
+        const updated = await tx.payment.updateMany({
+          where: { ...where, chequeClearedAt: null },
+          data: { chequeClearedAt: new Date() },
+        });
+        if (updated.count) return done(c.paymentId);
+        check(
+          await tx.payment.findFirst({ where, select: { id: true } }),
+          "Cheque payment unavailable",
+        );
+        return { id: c.paymentId };
+      }
       const { supplierId } = c;
       // Serialize settlement, receipt and return decisions for this supplier.
       const locked = await tx.$queryRaw<{ id: string }[]>(
@@ -199,6 +226,14 @@ class Purchasing {
         return done(c.orderId);
       }
       if (c.action === "pay") {
+        const cheque = c.method === "Cheque";
+        if (cheque) {
+          check(c.chequeDate && c.chequeEncashDate, "Enter the cheque date and encashment date");
+          check(
+            c.chequeEncashDate >= c.chequeDate,
+            "Encashment date cannot be before the cheque date",
+          );
+        }
         const opening = c.grnId ? null : await openingDue(tx, branchId, "SUPPLIER", supplierId);
         const invoices = await tx.grn.findMany({
           where: { ...where, id: c.grnId, status: { not: "PAID" } },
@@ -209,7 +244,15 @@ class Purchasing {
           "Payment exceeds the selected outstanding amount",
         );
         const payment = await tx.payment.create({
-          data: { ...party, collectedBy: userId, method: c.method, amountPaisa: c.amountPaisa },
+          data: {
+            ...party,
+            collectedBy: userId,
+            method: c.method,
+            amountPaisa: c.amountPaisa,
+            chequeDate: cheque && c.chequeDate ? new Date(c.chequeDate) : undefined,
+            chequeEncashDate:
+              cheque && c.chequeEncashDate ? new Date(c.chequeEncashDate) : undefined,
+          },
         });
         let left = c.amountPaisa;
         if (opening) {

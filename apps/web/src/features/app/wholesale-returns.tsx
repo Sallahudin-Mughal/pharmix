@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatPKR } from "@pharmix/shared";
 import { Alert } from "@/components/ui/alert";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Field, RequiredMark } from "@/components/ui/field";
 import { SearchField, useLocalSearch } from "@/components/ui/search-field";
@@ -187,7 +188,7 @@ export function WholesaleReturns({ branchId }: { branchId: string }) {
             selectInvoice("");
           }}
         />
-        {!data && !error && <p>Loading invoices…</p>}
+        {!data && !error && <LoadingSkeleton label="Loading invoices" variant="form" rows={2} />}
         {data && (
           <form
             onSubmit={record}
@@ -212,7 +213,9 @@ export function WholesaleReturns({ branchId }: { branchId: string }) {
                   ))}
                 </select>
               </label>
-              {saleId && lines === undefined && <p>Loading invoice lines…</p>}
+              {saleId && lines === undefined && !error && (
+                <LoadingSkeleton label="Loading invoice lines" variant="form" rows={2} />
+              )}
               {saleId && lines?.length === 0 && <p>No paid units remain to return.</p>}
               {!!lines?.length && (
                 <label className="block text-small font-semibold">

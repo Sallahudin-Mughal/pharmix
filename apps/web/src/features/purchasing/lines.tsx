@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { SearchField } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
+import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { Field, RequiredMark } from "@/components/ui/field";
 import { catalog, selectStyle, labelStyle, type Page } from "../catalog/data";
 import { type Order, type Line } from "./types";
@@ -68,6 +69,11 @@ function MedicinePicker({ line }: { line?: Line }) {
           ))}
         </select>
       </label>
+      {page === undefined && (
+        <LoadingRegion label="Loading medicines" className="md:col-span-2">
+          <Skeleton className="h-1 w-full" />
+        </LoadingRegion>
+      )}
       {(!!offset || page?.more) && (
         <div className="flex gap-2">
           <Button

@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import { SearchField, useLocalSearch } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { request, messageOf } from "@/lib/api";
@@ -210,7 +211,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
         <Button onClick={reload}>Retry</Button>
       </div>
     ) : (
-      <p>Loading stock…</p>
+      <LoadingSkeleton label="Loading stock" toolbar columns={6} />
     );
   const all = data.medicines.flatMap((m) => m.batches);
   const labels = new Map(

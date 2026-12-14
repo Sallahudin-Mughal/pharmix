@@ -117,11 +117,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   async withTenant<T>(
     tenantId: string,
     fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    options?: { timeout: number },
   ): Promise<T> {
     return this.client.$transaction(async (tx) => {
       await this.setTenant(tx, tenantId);
       return fn(tx);
-    });
+    }, options);
   }
 
   /** Escape hatch for scripts/tests only. Never expose to controllers. */

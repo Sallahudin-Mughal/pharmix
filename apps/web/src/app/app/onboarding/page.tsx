@@ -1,4 +1,6 @@
 "use client";
+
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
@@ -129,6 +131,7 @@ function Wizard({ branch, tenant }: { branch: Branch; tenant: Tenant }) {
           {error}
         </p>
       )}
+      {!status && !error && <LoadingSkeleton label="Loading pharmacy setup" variant="form" />}
       {status && !complete && (
         <>
           <nav

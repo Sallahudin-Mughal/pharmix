@@ -1,10 +1,12 @@
 "use client";
-import { success } from "@/lib/notifications";
+import { confirmMedicineDeletion, success } from "@/lib/notifications";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
-import { PencilIcon, ArrowRightIcon } from "@/components/ui/icons";
+import { LoadingSkeleton, SkeletonRows } from "@/components/ui/skeleton";
+import { ArrowRightIcon, EyeIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import { DialogClose } from "@/components/ui/dialog-close";
 import { SearchField } from "@/components/ui/search-field";
 import { messageOf } from "@/lib/api";
 import { useSession } from "../app/session";
@@ -30,6 +32,7 @@ export function Catalog() {
   const [page, setPage] = useState<Page>();
   const [refs, setRefs] = useState<References>();
   const [edit, setEdit] = useState<Partial<Medicine>>();
+  const [view, setView] = useState<Medicine>();
   const [error, setError] = useState("");
 
   const [busy, setBusy] = useState(false);
@@ -100,6 +103,22 @@ export function Catalog() {
       setBusy(false);
     }
   }
+  async function removeMedicine(item: Medicine) {
+    if (!(await confirmMedicineDeletion(`${item.brand} ${item.strength}`))) return;
+    setBusy(true);
+    setError("");
+    try {
+      await catalog.remove("medicines", item.id);
+      setPage(undefined);
+      setRevision((value) => value + 1);
+      success("Medicine deleted");
+    } catch (err) {
+      setError(messageOf(err, "Could not delete medicine"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const shared = tab === "global";
   return (
     <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
@@ -136,7 +155,7 @@ export function Catalog() {
       {error && !edit && <Alert tone="danger">{error}</Alert>}
 
       {!refs ? (
-        !error && <p>Loading catalog…</p>
+        !error && <LoadingSkeleton label="Loading catalog" columns={6} />
       ) : tab === "lists" ? (
         <Manage refs={refs} save={save} tax={tax} />
       ) : tab === "tax" ? (
@@ -158,9 +177,12 @@ export function Catalog() {
           <MedicineTable
             key={JSON.stringify([tab, query, offset, limit])}
             page={page}
+            loading={!page && !error}
             offset={offset}
             limit={limit}
             shared={shared}
+            view={setView}
+            remove={manage && !shared ? removeMedicine : undefined}
             empty={
               error
                 ? "Search unavailable"
@@ -187,6 +209,7 @@ export function Catalog() {
           />
         </>
       )}
+      {view && <MedicineDetails item={view} shared={shared} close={() => setView(undefined)} />}
       {edit && refs && (
         <Editor
           item={edit}
@@ -208,22 +231,114 @@ export function Catalog() {
   );
 }
 
+function MedicineDetails({
+  item,
+  shared,
+  close,
+}: {
+  item: Medicine;
+  shared: boolean;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    return () => modal.close();
+  }, []);
+
+  const details = [
+    ["Generic name", item.generic],
+    ["Manufacturer", item.manufacturer],
+    ["Dosage form", item.form],
+    ["Strength", item.strength],
+    ["Barcode", item.barcode],
+  ];
+  if (!shared) {
+    details.push(
+      ["Category", item.category],
+      ["Tax category", item.taxCategory],
+      ["Smallest unit", item.unit],
+      ["Selling price", item.price == null ? undefined : `Rs ${item.price}`],
+      ["Schedule", item.schedule],
+      ["HS code", item.hsCode],
+    );
+    if (item.buyingPrice !== undefined) {
+      details.push(["Buying price", item.buyingPrice === null ? null : `Rs ${item.buyingPrice}`]);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="medicine-details-title"
+      className="m-auto max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-xl bg-white p-0 text-charcoal-800 shadow-xl backdrop:bg-charcoal-900/50"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <header className="flex items-center justify-between gap-4 border-b border-line-soft px-5 py-4">
+        <h2 id="medicine-details-title" className="break-words text-h3 font-bold">
+          {item.brand}
+        </h2>
+        <DialogClose onClick={close} />
+      </header>
+      <div className="space-y-4 p-5">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+          {details.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-xs font-semibold text-charcoal-600">{label}</dt>
+              <dd className="mt-1 break-words">{value ?? "—"}</dd>
+            </div>
+          ))}
+        </dl>
+        {!shared && (item.controlled || item.prescriptionRequired || item.isTaxInclusive) && (
+          <ul className="list-inside list-disc border-t border-line-soft pt-3 text-sm">
+            {item.controlled && <li>Controlled drug</li>}
+            {item.prescriptionRequired && <li>Prescription required</li>}
+            {item.isTaxInclusive && <li>Selling price includes tax</li>}
+          </ul>
+        )}
+        {!!item.units?.length && (
+          <section className="border-t border-line-soft pt-3">
+            <h3 className="font-semibold">Pack conversions</h3>
+            <ul className="mt-1 text-sm">
+              {item.units.map(({ name, factor }) => (
+                <li key={name}>
+                  {name} = {factor} × {item.unit}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
 function MedicineTable({
   page,
+  loading,
   offset,
   limit,
   shared,
   empty,
   navigate,
+  view,
   edit,
+  remove,
 }: {
   page?: Page;
+  loading: boolean;
   offset: number;
   limit: number;
   shared: boolean;
   empty: string;
   navigate: (offset: number, limit: number) => void;
+  view: (item: Medicine) => void;
   edit?: (item: Medicine) => void;
+  remove?: (item: Medicine) => void;
 }) {
   const total = page?.total ?? 0;
   const current = offset / limit + 1;
@@ -234,6 +349,7 @@ function MedicineTable({
   );
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const rows = page?.items ?? [];
+  const showBuyingPrice = !shared && Boolean(edit);
   const chosen = rows.filter((r) => selected.has(r.id));
   const all = rows.length > 0 && chosen.length === rows.length;
   const control =
@@ -246,7 +362,8 @@ function MedicineTable({
       "Strength",
       "Manufacturer",
       "Barcode",
-      ...(shared ? [] : ["Category", "Tax category", "Unit", "Price (Rs)"]),
+      ...(shared ? [] : ["Category", "Tax category", "Unit", "Selling price (Rs)"]),
+      ...(showBuyingPrice ? ["Buying price (Rs)"] : []),
     ];
     const data = (chosen.length ? chosen : rows).map((r) => [
       r.brand,
@@ -256,6 +373,7 @@ function MedicineTable({
       r.manufacturer,
       r.barcode,
       ...(shared ? [] : [r.category, r.taxCategory, r.unit, r.price]),
+      ...(showBuyingPrice ? [r.buyingPrice] : []),
     ]);
     const csv = [cells, ...data]
       .map((row) =>
@@ -325,25 +443,33 @@ function MedicineTable({
               <th scope="col">Barcode</th>
               {!shared && (
                 <th scope="col" className="text-right">
-                  Unit price
+                  Selling price
                 </th>
               )}
-              {edit && (
-                <th scope="col" className="sticky right-0 bg-mist-50 text-center">
-                  Action
+              {showBuyingPrice && (
+                <th scope="col" className="text-right">
+                  Buying price
                 </th>
               )}
+              <th scope="col" className="sticky right-0 bg-mist-50 text-center">
+                Actions
+              </th>
             </tr>
           </thead>
           <tbody className="[&>tr>td]:border-b [&>tr>td]:border-line-soft [&>tr>td]:px-3 [&>tr>td]:py-3">
-            {!rows.length ? (
+            {loading ? (
+              <SkeletonRows
+                columns={(shared ? 7 : 9) + Number(showBuyingPrice)}
+                label="Loading medicines"
+              />
+            ) : !rows.length ? (
               <tr>
                 <td
-                  colSpan={(shared ? 6 : 8) + Number(!!edit)}
+                  colSpan={(shared ? 7 : 9) + Number(showBuyingPrice)}
                   className="text-center text-charcoal-600"
                 >
                   <p className="py-8" role="status">
-                    {page ? empty : "Loading medicines…"}
+                    {empty}
                   </p>
                 </td>
               </tr>
@@ -399,22 +525,57 @@ function MedicineTable({
                         <span className="block text-xs text-charcoal-600">per {r.unit}</span>
                       </td>
                     )}
-                    {edit && (
-                      <td className="sticky right-0 bg-white text-center group-hover:bg-cobalt-50">
-                        <button
-                          className={control}
-                          title={action}
-                          aria-label={action}
-                          onClick={() => edit(r)}
-                        >
-                          {shared ? (
-                            <span className="text-xl">+</span>
-                          ) : (
-                            <PencilIcon className="size-4" />
-                          )}
-                        </button>
+                    {showBuyingPrice && (
+                      <td className="text-right tabular-nums">
+                        {r.buyingPrice == null ? (
+                          "–"
+                        ) : (
+                          <>
+                            <strong className="whitespace-nowrap">Rs {r.buyingPrice}</strong>
+                            <span className="block text-xs text-charcoal-600">per {r.unit}</span>
+                          </>
+                        )}
                       </td>
                     )}
+                    <td className="sticky right-0 bg-white text-center group-hover:bg-cobalt-50">
+                      <div className="flex justify-center gap-1.5">
+                        <button
+                          type="button"
+                          className={control}
+                          title="View medicine"
+                          aria-label={`View ${r.brand} ${r.strength}`}
+                          onClick={() => view(r)}
+                        >
+                          <EyeIcon className="size-4" />
+                        </button>
+                        {edit && (
+                          <button
+                            type="button"
+                            className={control}
+                            title={action}
+                            aria-label={action}
+                            onClick={() => edit(r)}
+                          >
+                            {shared ? (
+                              <PlusIcon className="size-4" />
+                            ) : (
+                              <PencilIcon className="size-4" />
+                            )}
+                          </button>
+                        )}
+                        {remove && (
+                          <button
+                            type="button"
+                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-danger-50 text-danger-500 enabled:hover:brightness-95 disabled:opacity-40"
+                            title="Delete medicine"
+                            aria-label={`Delete ${r.brand} ${r.strength}`}
+                            onClick={() => void remove(r)}
+                          >
+                            <TrashIcon className="size-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })

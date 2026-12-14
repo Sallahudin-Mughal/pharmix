@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { fromPaisa, formatPKR } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { messageOf, request } from "@/lib/api";
 import { useSession } from "./session";
 import { selectStyle } from "../catalog/data";
@@ -311,6 +312,9 @@ export function Reports() {
               </tr>
             </thead>
             <tbody>
+              {branch && !result && !invalid && !error && (
+                <SkeletonRows columns={keys.length} label="Loading report" />
+              )}
               {rows.slice(page * limit, (page + 1) * limit).map((r, i) => (
                 <tr className="border-b border-line-soft hover:bg-cobalt-50" key={i}>
                   {keys.map((k) => (
@@ -341,11 +345,9 @@ export function Reports() {
             )}
           </table>
         </div>
-        {!rows.length && (
+        {!rows.length && (!branch || result || invalid || error) && (
           <p role="status" className="p-10 text-center text-sm text-charcoal-600">
-            {!branch
-              ? "Select a branch"
-              : invalid || error || (result ? "No matching records." : "Loading report…")}
+            {!branch ? "Select a branch" : invalid || error || "No matching records."}
           </p>
         )}
         <footer className="flex flex-wrap items-center gap-3 p-4 text-xs">

@@ -30,6 +30,7 @@ function client(auth = token) {
         .put("/catalog" + path)
         .auth(auth, { type: "bearer" })
         .send(body),
+    delete: (path: string) => http.delete("/catalog" + path).auth(auth, { type: "bearer" }),
   };
 }
 const item = {
@@ -93,18 +94,55 @@ it("validates unit conversions, tenant references, prices and edits", async () =
     .post("/medicines", { ...item, units: [{ name: "tablet", factor: 3 }] })
     .expect(400);
   await client(other).post("/medicines", item).expect(400);
-  const created = await client().post("/medicines", item).expect(201);
+  const created = await client()
+    .post("/medicines", { ...item, buyingPrice: "10.25" })
+    .expect(201);
   await client()
     .put("/medicines/" + created.body.id, { ...item, price: "23.45" })
     .expect(200);
   const list = await client().get("?q=sample").expect(200);
-  expect(list.body.items[0]).toMatchObject({ ...item, price: "23.45" });
+  expect(list.body.items[0]).toMatchObject({ ...item, price: "23.45", buyingPrice: "10.25" });
   expect((await client(other).get("").expect(200)).body.items).toEqual([]);
   expect(await db.withTenant(tenants[1], (tx) => tx.medicineUnit.count())).toBe(0);
   const bad = await client()
     .post("/import", [item, { ...item, price: "1.234" }])
     .expect(201);
   expect(bad.body.errors).toHaveLength(2);
+});
+
+it("deletes unused medicines only within their pharmacy", async () => {
+  const brand = "Deletion test";
+  const created = await client()
+    .post("/medicines", { ...item, brand })
+    .expect(201);
+  const medicineId: string = created.body.id;
+  const path = "/medicines/" + medicineId;
+  await client(other).delete(path).expect(404);
+
+  const tenantId = tenants[0];
+  const list = await db.withTenant(tenantId, async (tx) => {
+    const list = await tx.priceList.create({ data: { tenantId, name: brand } });
+    await tx.priceListItem.create({
+      data: {
+        tenantId,
+        listId: list.id,
+        medicineId,
+        effective: new Date("2026-01-01"),
+        rate: 1250n,
+        discountBps: 0,
+      },
+    });
+    return list;
+  });
+  try {
+    await client().delete(path).expect(409);
+    expect((await client().get("?q=Deletion%20test").expect(200)).body.items).toHaveLength(1);
+  } finally {
+    await db.withTenant(tenantId, (tx) => tx.priceList.delete({ where: { id: list.id } }));
+  }
+  await client().delete(path).expect(200);
+  await client().delete(path).expect(404);
+  expect((await client().get("?q=Deletion%20test").expect(200)).body.items).toEqual([]);
 });
 
 it("rejects foreign tax categories and overlapping rates", async () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LoadingSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { ArrowRightIcon, DatabaseIcon, LayersIcon, UserIcon } from "@/components/ui/icons";
 import { buttonClass } from "@/components/ui/button";
@@ -54,6 +55,7 @@ export function Dashboard() {
     {
       label: "Medicines",
       value: page?.total,
+      loading: page === undefined,
       href: "/app/catalog",
       Icon: DatabaseIcon,
       tone: "bg-cobalt-50 text-cobalt-700",
@@ -70,6 +72,7 @@ export function Dashboard() {
     {
       label: "Active staff",
       value: team,
+      loading: team === undefined,
       href: "/app/members",
       Icon: UserIcon,
       visible: staff,
@@ -107,7 +110,7 @@ export function Dashboard() {
       )}
       {!!metrics.length && (
         <div className="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
-          {metrics.map(({ label, value, href, Icon, tone }) => (
+          {metrics.map(({ label, value, href, Icon, tone, loading }) => (
             <Link
               key={href}
               href={href}
@@ -115,7 +118,11 @@ export function Dashboard() {
             >
               <div>
                 <p className="text-small font-semibold text-charcoal-600">{label}</p>
-                <p className="mt-2 text-3xl font-bold tabular-nums">{value ?? "—"}</p>
+                {loading ? (
+                  <Skeleton className="mt-2 h-9 w-16" />
+                ) : (
+                  <p className="mt-2 text-3xl font-bold tabular-nums">{value ?? "-"}</p>
+                )}
               </div>
               <span className={"rounded-xl p-3 " + tone}>
                 <Icon className="size-6" />
@@ -128,7 +135,9 @@ export function Dashboard() {
         {medicines && (
           <section className="surface min-w-0 p-6">
             <h2 className="text-h3 font-bold">Medicine catalog</h2>
-            {page?.items.length ? (
+            {page === undefined ? (
+              <LoadingSkeleton label="Loading medicines" columns={2} rows={3} className="mt-4" />
+            ) : page?.items.length ? (
               <ul className="mt-4 divide-y divide-line-soft">
                 {page.items.slice(0, 5).map((item) => (
                   <li
@@ -151,11 +160,7 @@ export function Dashboard() {
               </ul>
             ) : (
               <p className="mt-3 text-small text-charcoal-600">
-                {page === undefined
-                  ? "Loading medicines…"
-                  : page === null
-                    ? "Catalog unavailable."
-                    : "No medicines in your catalog yet."}
+                {page === null ? "Catalog unavailable." : "No medicines in your catalog yet."}
               </p>
             )}
             {lists && (

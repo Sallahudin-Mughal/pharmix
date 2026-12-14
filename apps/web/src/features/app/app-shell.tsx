@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Skeleton } from "@/components/ui/skeleton";
+import { WorkspaceSkeleton } from "./workspace-skeleton";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BrandLink } from "@/components/brand";
@@ -183,7 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   } = useSession();
 
   if (status === "loading") {
-    return <SessionSkeleton />;
+    return <SessionSkeleton pathname={pathname} collapsed={collapsed} />;
   }
 
   if (status === "unauthenticated") {
@@ -472,20 +474,31 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function SessionSkeleton() {
+function SessionSkeleton({ pathname, collapsed }: { pathname: string; collapsed: boolean }) {
   return (
-    <div className="min-h-dvh lg:pl-64">
-      <div className="fixed inset-y-0 left-0 hidden w-64 border-r border-line-soft bg-ivory-50 lg:block" />
-      <div className="h-16 border-b border-line-soft/80 bg-ivory-100/85 lg:hidden" />
-      <div className="mx-auto max-w-6xl animate-pulse px-6 py-10">
-        <div className="h-7 w-52 rounded-md bg-ivory-300" />
-        <div className="mt-3 h-4 w-80 rounded-md bg-ivory-300" />
-        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="h-36 rounded-xl bg-ivory-300/70" />
-          <div className="h-36 rounded-xl bg-ivory-300/70" />
-          <div className="h-36 rounded-xl bg-ivory-300/70" />
-        </div>
+    <div className={collapsed ? "min-h-dvh lg:pl-[72px]" : "min-h-dvh lg:pl-64"}>
+      <div
+        aria-hidden="true"
+        className={`fixed inset-y-0 left-0 hidden flex-col gap-4 border-r border-line-soft bg-ivory-50 p-4 lg:flex ${collapsed ? "w-[72px] items-center" : "w-64"}`}
+      >
+        <Skeleton className={collapsed ? "size-8" : "mb-5 h-9 w-32"} />
+        {Array.from({ length: 7 }, (_, item) => (
+          <div key={item} className="flex h-8 items-center gap-3">
+            <Skeleton className="size-5" />
+            {!collapsed && <Skeleton className="h-3 w-24" />}
+          </div>
+        ))}
       </div>
+      <div
+        aria-hidden="true"
+        className="flex h-16 items-center justify-between border-b border-line-soft bg-ivory-50 px-4 sm:px-6"
+      >
+        <Skeleton className="h-5 w-32" />
+        <Skeleton className="h-9 w-20" />
+      </div>
+      <main id="main" className="mx-auto w-full max-w-[1540px] px-4 py-6 sm:px-6 xl:px-8">
+        <WorkspaceSkeleton pathname={pathname} />
+      </main>
     </div>
   );
 }

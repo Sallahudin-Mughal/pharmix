@@ -5,6 +5,61 @@
 @tailwind components;
 @tailwind utilities;
 
+.date-field-input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+@supports not selector(:popover-open) {
+  .date-calendar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .date-calendar:popover-open {
+    animation: calendar-in 140ms ease-out;
+  }
+}
+
+@keyframes calendar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.skeleton-block {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--mist-100, #e9eef8);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-block::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(
+      100deg,
+      transparent 22%,
+      rgb(255 255 255 / 72%) 52%,
+      transparent 82%
+    );
+    transform: translateX(-100%);
+    animation: skeleton-sweep 1.45s ease-out 3;
+  }
+}
+
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
 @property --search-angle {
   syntax: "<angle>";
   inherits: false;

@@ -2,8 +2,8 @@
 import { useState, useEffect } from "react";
 import { formatPKR } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
-import { Field, RequiredMark } from "@/components/ui/field";
 import { Alert } from "@/components/ui/alert";
+import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { request, messageOf } from "@/lib/api";
 import { useSession } from "../app/session";
 import { selectStyle, labelStyle } from "../catalog/data";
@@ -13,7 +13,10 @@ import { Badge } from "@/components/ui/badge";
 import { PurchaseDialog } from "./purchase-dialog";
 import { success, confirmArchive } from "@/lib/notifications";
 import { Suppliers, SupplierDialog } from "./suppliers";
-import { day, due, type Snapshot, type Supplier, type Order } from "./types";
+import { SupplierLedger } from "./ledger";
+import { ChequeTable, PaymentForm, chequeStatus, usePaymentDay } from "./payments";
+import { OrderItemsTable, ReceiptStockTable, ReturnStockForm } from "./stock-tables";
+import { day, due, type Batch, type Snapshot, type Supplier, type Order } from "./types";
 
 const messages = {
   supplier: "Supplier saved",
@@ -23,6 +26,7 @@ const messages = {
   receive: "Stock received",
   return: "Purchase return posted",
   pay: "Payment recorded",
+  clearCheque: "Cheque marked as cleared",
 };
 const tabs = ["Suppliers", "Orders", "Goods receipts", "Returns", "Payments", "Ledger"] as const;
 type Tab = (typeof tabs)[number];
@@ -38,6 +42,7 @@ export function Purchasing() {
 function Workspace({ branchId }: { branchId: string }) {
   const { tenant, activeBranch } = useSession();
   const url = "/purchasing/" + branchId;
+  const today = usePaymentDay();
   const [data, setData] = useState<Snapshot>();
   const [selected, select] = useState("");
   const [tab, setTab] = useState<Tab>("Suppliers");
@@ -51,7 +56,7 @@ function Workspace({ branchId }: { branchId: string }) {
   const [file, setFile] = useState<File>();
   useEffect(() => {
     let live = true;
-    request<Snapshot>(url)
+    request<Snapshot>(url, { timeoutMs: 20000 })
       .then((result) => {
         if (live) setData(result);
       })
@@ -95,12 +100,34 @@ function Workspace({ branchId }: { branchId: string }) {
   const supplier = data?.suppliers.find((s) => s.id === selected) ?? data?.suppliers[0];
   const orders = data?.orders.filter((o) => o.supplierId === supplier?.id) ?? [];
   const receipts = data?.receipts.filter((r) => r.supplierId === supplier?.id) ?? [];
-  const batches = data?.batches.filter((b) => receipts.some((r) => r.id === b.item.grnId)) ?? [];
+  const receiptNumbers = new Map(receipts.map((receipt) => [receipt.id, receipt.number]));
+  const batches = data?.batches.filter((batch) => receiptNumbers.has(batch.item.grnId)) ?? [];
+  const batchesByReceipt = new Map<string, Batch[]>();
+  if (tab === "Goods receipts") {
+    for (const batch of batches) {
+      const receiptBatches = batchesByReceipt.get(batch.item.grnId);
+      if (receiptBatches) receiptBatches.push(batch);
+      else batchesByReceipt.set(batch.item.grnId, [batch]);
+    }
+  }
   const ledger = data?.ledger.filter((l) => l.partyId === supplier?.id) ?? [];
   const balance = ledger.reduce(
     (n, row) => n + BigInt(row.creditPaisa) - BigInt(row.debitPaisa),
     0n,
   );
+  const cheques = (data?.payments ?? [])
+    .filter((payment) => payment.method === "Cheque")
+    .sort(
+      (a, b) =>
+        Number(Boolean(a.chequeClearedAt)) - Number(Boolean(b.chequeClearedAt)) ||
+        (a.chequeEncashDate ?? "9999").localeCompare(b.chequeEncashDate ?? "9999"),
+    );
+  const dueCheques = cheques.filter(
+    (payment) => chequeStatus(payment, today) === "Due today",
+  ).length;
+  const overdueCheques = cheques.filter(
+    (payment) => chequeStatus(payment, today) === "Overdue",
+  ).length;
   const receive = tab === "Goods receipts";
   async function pdf(po: Order) {
     if (!supplier) return;
@@ -137,6 +164,18 @@ function Workspace({ branchId }: { branchId: string }) {
         )}
       </header>
       {error && !creating && editing === undefined && <Alert tone="danger">{error}</Alert>}
+      {dueCheques + overdueCheques > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-soft bg-warning-50 px-4 py-3">
+          <p role="status" className="text-small text-charcoal-900">
+            <strong>Cheque reminders</strong> · {dueCheques} due today · {overdueCheques} overdue
+          </p>
+          {tab !== "Payments" && (
+            <Button variant="mist" size="sm" onClick={() => open("Payments")}>
+              View cheques
+            </Button>
+          )}
+        </div>
+      )}
 
       {!data ? (
         error ? (
@@ -149,7 +188,7 @@ function Workspace({ branchId }: { branchId: string }) {
             Retry
           </Button>
         ) : (
-          <p>Loading purchasing…</p>
+          <LoadingSkeleton label="Loading purchasing" columns={6} />
         )
       ) : (
         <>
@@ -198,7 +237,7 @@ function Workspace({ branchId }: { branchId: string }) {
               </Button>
             ))}
           </nav>
-          <section className="surface space-y-5 p-5 sm:p-6">
+          <section className="surface min-w-0 space-y-5 p-5 sm:p-6">
             {tab === "Suppliers" && (
               <Suppliers
                 data={data}
@@ -279,11 +318,7 @@ function Workspace({ branchId }: { branchId: string }) {
                       <p className="text-small">
                         {day(po.createdAt)} · FY {po.fiscalYear}
                       </p>
-                      {po.purchaseOrderItemRows.map((l, i) => (
-                        <p key={i}>
-                          {l.label} · {l.packs} packs of {l.packSize} at {money(l.packCostPaisa)}
-                        </p>
-                      ))}
+                      <OrderItemsTable order={po} />
                       {po.status === "DRAFT" ? (
                         <Button onClick={() => save("approve", { orderId: po.id })}>Approve</Button>
                       ) : (
@@ -328,106 +363,40 @@ function Workspace({ branchId }: { branchId: string }) {
                         {day(r.createdAt)} · Total {money(r.totalPaisa)} · Paid {money(r.paidPaisa)}{" "}
                         · Returned {money(r.returnedPaisa)} · Due {money(due(r))}
                       </p>
-                      {batches
-                        .filter((b) => b.item.grnId === r.id)
-                        .map((b) => (
-                          <p key={b.id} className="text-small">
-                            {b.medicine.brand} {b.medicine.strength} · Batch {b.batchNo} · Exp{" "}
-                            {day(b.expiry)} · {b.item.packs} + {b.item.bonus} bonus packs ×{" "}
-                            {b.packSize} · Stock {b.quantity} {b.medicine.unit} · Cost{" "}
-                            {money(b.packCostPaisa)} · MRP {money(b.mrpPaisa)} · TP{" "}
-                            {money(b.tpPaisa)}
-                          </p>
-                        ))}
+                      <ReceiptStockTable
+                        number={r.number}
+                        batches={batchesByReceipt.get(r.id) ?? []}
+                      />
                     </article>
                   ))}
               </>
             )}
 
             {tab === "Payments" && (
-              <form
-                className="grid gap-4 sm:grid-cols-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  void save("pay", {
-                    amountPaisa: f.get("amount"),
-                    method: f.get("method"),
-                    grnId: f.get("grn") || undefined,
-                  });
-                }}
-              >
-                <label className={labelStyle}>
-                  Apply payment
-                  <select name="grn" className={selectStyle}>
-                    <option value="">Opening balance, then oldest receipts</option>
-                    {receipts
-                      .filter((r) => due(r) > 0)
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.number} · {day(r.createdAt)} · {money(due(r))}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className={labelStyle}>
-                  Method
-                  <select className={selectStyle} name="method">
-                    {["Cash", "Bank", "Cheque"].map((m) => (
-                      <option key={m}>{m}</option>
-                    ))}
-                  </select>
-                </label>
-                <Field name="amount" label="Payment (Rs)" required inputMode="decimal" />
-                <div className="self-end">
-                  <Button type="submit" disabled={!receipts.some((r) => due(r) > 0)}>
-                    Record payment
-                  </Button>
-                </div>
-              </form>
-            )}
-            {tab === "Returns" && (
-              <form
-                className="grid gap-4 sm:grid-cols-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  void save("return", {
-                    quantity: Number(f.get("quantity")),
-                    batchId: f.get("batch"),
-                    reason: f.get("reason"),
-                  });
-                }}
-              >
-                <label className={labelStyle}>
-                  Batch <RequiredMark />
-                  <select name="batch" required className={selectStyle}>
-                    <option value="">Select stock</option>
-                    {batches
-                      .filter((b) => b.quantity > 0)
-                      .map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {receipts.find((r) => r.id === b.item.grnId)?.number} · {b.medicine.brand}{" "}
-                          {b.medicine.strength} · {b.batchNo} · {b.quantity} {b.medicine.unit}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <Field
-                  label="Smallest units to return"
-                  name="quantity"
-                  required
-                  type="number"
-                  min={1}
+              <>
+                {supplier && (
+                  <PaymentForm
+                    key={supplier.id}
+                    receipts={receipts}
+                    canPay={balance > 0n || receipts.some((receipt) => due(receipt) > 0)}
+                    save={(values) => void save("pay", values)}
+                  />
+                )}
+                <ChequeTable
+                  payments={cheques}
+                  suppliers={data.suppliers}
+                  today={today}
+                  clear={(paymentId) => void save("clearCheque", { paymentId })}
                 />
-                <Field label="Reason" name="reason" required maxLength={150} />
-                <div className="self-end">
-                  <Button type="submit">Post return</Button>
-                </div>
-                <p className="text-small sm:col-span-2">
-                  Returns credit paid units first. Bonus units have no refund value.
-                </p>
-              </form>
+              </>
+            )}
+            {tab === "Returns" && supplier && (
+              <ReturnStockForm
+                key={supplier.id}
+                batches={batches}
+                receiptNumbers={receiptNumbers}
+                onSubmit={(values) => void save("return", values)}
+              />
             )}
             {tab === "Ledger" && (
               <>
@@ -453,27 +422,12 @@ function Workspace({ branchId }: { branchId: string }) {
                     </div>
                   ))}
                 </div>
-                {!ledger.length && <p>No ledger entries yet.</p>}
-                {ledger.map((l) => {
-                  const payment = data.payments.find((p) => p.id === l.documentId);
-                  return (
-                    <article key={l.id} className="border-t border-line-soft pt-3">
-                      <p className="font-semibold">
-                        {day(l.createdAt)} · {l.type}{" "}
-                        {receipts.find((r) => r.id === l.documentId)?.number} {payment?.method}
-                      </p>
-                      <p>
-                        Debit {money(l.debitPaisa)} · Credit {money(l.creditPaisa)}
-                      </p>
-                      {payment?.paymentAllocationRows.map((a) => (
-                        <p className="text-small" key={a.documentId}>
-                          {receipts.find((r) => r.id === a.documentId)?.number} ·{" "}
-                          {money(a.amountPaisa)}
-                        </p>
-                      ))}
-                    </article>
-                  );
-                })}
+                <SupplierLedger
+                  key={supplier?.id}
+                  entries={ledger}
+                  payments={data.payments}
+                  receiptNumbers={receiptNumbers}
+                />
               </>
             )}
           </section>
