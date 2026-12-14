@@ -8,7 +8,8 @@
     "UPLOAD_DIR",
     "UPLOAD_MAX_BYTES",
     "WEB_ORIGIN",
-    "NEXT_PUBLIC_API_URL"
+    "NEXT_PUBLIC_API_URL",
+    "API_PROXY_ORIGIN"
   ],
   "tasks": {
     "build": {
