@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const preferredRegion = "sin1";
 
 const requestHeaders = [
   "accept",
@@ -77,6 +78,19 @@ async function proxy(request: NextRequest) {
     upstream = await fetch(target, options);
   } catch {
     return Response.json({ message: "Pharmix API is unreachable." }, { status: 502 });
+  }
+
+  if (upstream.status === 404 && upstream.headers.get("x-railway-fallback") === "true") {
+    console.error("Railway could not route the Pharmix API request", {
+      host: target.hostname,
+      edge: upstream.headers.get("x-railway-edge"),
+      requestId: upstream.headers.get("x-railway-request-id"),
+    });
+    await upstream.body?.cancel();
+    return Response.json(
+      { message: "Railway could not route the Pharmix API request. Check API_PROXY_ORIGIN." },
+      { status: 502, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 
   const headers = copyHeaders(upstream.headers, responseHeaders);
