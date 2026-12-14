@@ -53,11 +53,12 @@ function refreshSession(): Promise<boolean> {
  * Auth lives in httpOnly cookies (`pharmix_access`, `pharmix_refresh`), so this
  * module never reads or stores a token. On a 401 it refreshes once and retries.
  */
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, timeoutMs = DEFAULT_TIMEOUT_MS, retryOn401 = true, headers, ...rest } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const method = options.method ?? (body !== undefined ? "POST" : "GET");
+  const multipart = body instanceof FormData;
 
   try {
     const response = await fetch(`${API_BASE}${path}`, {
@@ -66,10 +67,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       credentials: "include",
       headers: {
         accept: "application/json",
-        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(body !== undefined && !multipart ? { "content-type": "application/json" } : {}),
         ...(headers ?? {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: multipart ? body : body !== undefined ? JSON.stringify(body) : undefined,
       signal: controller.signal,
       cache: "no-store",
     });

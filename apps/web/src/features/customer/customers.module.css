@@ -1,0 +1,152 @@
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  border-radius: 18px;
+  overflow: hidden;
+  background: #e6e9f1;
+  gap: 1px;
+  border: 1px solid #e6e9f1;
+}
+.metrics > div {
+  background: white;
+}
+.metrics > div:first-child {
+  background: #eef2ff;
+  color: #3049bf;
+}
+.tabs,
+.pages,
+.pages > span,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tabs {
+  width: fit-content;
+  max-width: 100%;
+  background: #ebeef6;
+  padding: 4px;
+  border-radius: 14px;
+  flex-wrap: wrap;
+}
+.tabs button {
+  border-radius: 10px;
+}
+.directory thead th {
+  background: #f3f5fb;
+  color: #465374;
+  font-size: 12px;
+  letter-spacing: 0.025em;
+}
+.directory tr > :last-child {
+  position: sticky;
+  right: 0;
+  box-shadow: -1px 0 #e6e9f1;
+  text-align: center;
+  width: 1%;
+}
+.directory td:last-child {
+  background: white;
+  vertical-align: middle;
+}
+.directory tbody tr:hover > td:last-child {
+  background: #f8faff;
+}
+.directory tbody tr {
+  vertical-align: middle;
+}
+.actions button,
+.pages button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+  transition:
+    background-color 0.18s,
+    color 0.18s;
+  cursor: pointer;
+  font-weight: 600;
+}
+.actions button:first-child {
+  color: #3653cf;
+  background: #eef2ff;
+}
+.actions button:nth-child(2) {
+  background: #eff2f6;
+  color: #41516b;
+}
+.actions button:nth-child(3) {
+  background: #fff1f3;
+  color: #be2849;
+}
+.actions button[title="Unblock account"] {
+  background: #e3f9ef;
+  color: #087949;
+}
+.actions button:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.pages {
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.pages > button {
+  font-size: 22px;
+  background: #f2f4f9;
+}
+.pages button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pages button:enabled:hover {
+  background: #e8edff;
+}
+.pages button[aria-current],
+.pages button[aria-current]:hover {
+  background: #4558df;
+  color: white;
+}
+@media (max-width: 640px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tabs button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .pages button {
+    width: 30px;
+  }
+  .pages,
+  .pages > span {
+    gap: 2px;
+  }
+  .directory tr > :last-child {
+    padding-inline: 5px;
+  }
+  .actions {
+    gap: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .next,
+  .back {
+    animation: enter 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .back {
+    --offset: -18px;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0.35;
+    transform: translateX(var(--offset, 18px));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}

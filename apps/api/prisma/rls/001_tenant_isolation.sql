@@ -31,11 +31,17 @@ BEGIN
     'refresh_tokens',
     'audit_logs',
     'password_reset_tokens',
+    'price_lists', 'price_list_items', 'schemes', 'scheme_items',
+    'customers', 'shifts', 'sale_returns', 'expiry_claims', 'prescriptions',
+    'sales', 'sale_items', 'sale_taxes', 'sale_payments', 'held_bills',
+    'stock_adjustments', 'reorder_levels', 'stock_exceptions',
     'branches',
     'user_branch_access',
     'feature_flags',
     'document_sequences',
-    'user_invites'
+    'user_invites', 'manufacturers', 'categories', 'tax_categories',
+    'medicines', 'medicine_units', 'tax_rules',
+    'suppliers', 'purchase_orders', 'purchase_order_items', 'grns', 'grn_items', 'stock_batches', 'stock_movements', 'purchase_returns', 'ledger_entries', 'payments', 'payment_allocations'
   ]
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', target);
@@ -57,6 +63,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pharma_app') THEN
     GRANT USAGE ON SCHEMA public TO pharma_app;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pharma_app;
+    REVOKE INSERT, UPDATE, DELETE ON global_medicines FROM pharma_app;
+    REVOKE INSERT, UPDATE, DELETE ON platform_suspensions, customer_types FROM pharma_app;
+    REVOKE UPDATE, DELETE ON ledger_entries, stock_movements, payment_allocations, payments FROM pharma_app;
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pharma_app;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public
       GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO pharma_app;

@@ -16,6 +16,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/dist/**",
       "**/.next/**",
+      "**/.next-dev/**",
       "**/coverage/**",
       "**/.turbo/**",
       "**/prisma/migrations/**",

@@ -1,4 +1,5 @@
 "use client";
+import { success } from "@/lib/notifications";
 
 import { useEffect, useState } from "react";
 
@@ -70,7 +71,7 @@ export function Settings() {
   const [fbrRequired, setFbrRequired] = useState(tenant?.fbrIntegrationRequired ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+
   const canManage = can("settings.manage");
   const [available, setAvailable] = useState<Partial<Record<FeatureKey, boolean>>>({});
   useEffect(() => {
@@ -94,13 +95,13 @@ export function Settings() {
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    setSaved(false);
+
     setBusy(true);
 
     try {
       await tenantApi.updateSettings({ businessType, fbrIntegrationRequired: fbrRequired });
       await refresh();
-      setSaved(true);
+      success("Settings saved");
     } catch (caught) {
       setError(messageOf(caught, "Could not save settings."));
     } finally {
@@ -132,15 +133,6 @@ export function Settings() {
             </div>
           ) : null}
 
-          {saved ? (
-            <div
-              role="status"
-              className="mt-4 rounded-md border border-success-50 bg-success-50 px-3.5 py-3 text-small font-medium text-success-500"
-            >
-              Settings saved.
-            </div>
-          ) : null}
-
           <fieldset className="mt-5 space-y-3">
             <legend className="text-small font-semibold text-charcoal-800">Business type</legend>
             {BUSINESS_OPTIONS.map((option) => {
@@ -162,7 +154,6 @@ export function Settings() {
                     disabled={!canManage}
                     onChange={() => {
                       setBusinessType(option.value);
-                      setSaved(false);
                     }}
                     className="mt-1 size-4 accent-cobalt-500"
                   />
@@ -185,7 +176,6 @@ export function Settings() {
               disabled={!canManage}
               onCheckedChange={(value) => {
                 setFbrRequired(value);
-                setSaved(false);
               }}
             />
 

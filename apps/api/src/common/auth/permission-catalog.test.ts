@@ -23,7 +23,12 @@ describe("permission catalogue", () => {
   });
 
   it("keeps a cashier to the counter", () => {
-    expect(ROLE_PERMISSIONS.CASHIER).toEqual(["branch.view", "sale.create", "stock.view"]);
+    expect(ROLE_PERMISSIONS.CASHIER).toEqual([
+      "branch.view",
+      "sale.create",
+      "customer.view",
+      "stock.view",
+    ]);
     expect(ROLE_PERMISSIONS.CASHIER).not.toContain("member.invite");
     expect(ROLE_PERMISSIONS.CASHIER).not.toContain("settings.manage");
     expect(ROLE_PERMISSIONS.CASHIER).not.toContain("document.sequence.manage");

@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { OnboardingModule } from "./modules/onboarding/onboarding.module";
 import { ConfigModule } from "@nestjs/config";
 
 import { AuditModule } from "./common/audit/audit.module";
@@ -10,6 +11,12 @@ import { StorageModule } from "./common/storage/storage.module";
 import { validateEnv } from "./common/config/env";
 import { AuthModule } from "./modules/auth/auth.module";
 import { BranchModule } from "./modules/branch/branch.module";
+import { PosModule } from "./modules/pos/pos.module";
+import { ReportsModule } from "./modules/reports/reports.module";
+import { InventoryModule } from "./modules/inventory/inventory.module";
+import { PurchaseModule } from "./modules/purchase/purchase.module";
+import { CatalogModule } from "./modules/catalog/catalog.module";
+import { CustomerModule } from "./modules/customer/customer.module";
 import { DocumentModule } from "./modules/document/document.module";
 import { HealthModule } from "./modules/health/health.module";
 import { MemberModule } from "./modules/member/member.module";
@@ -35,6 +42,13 @@ import { PrismaModule } from "./prisma/prisma.module";
     AuthModule,
     TenantModule,
     BranchModule,
+    CatalogModule,
+    CustomerModule,
+    PurchaseModule,
+    InventoryModule,
+    PosModule,
+    ReportsModule,
+    OnboardingModule,
     MemberModule,
     DocumentModule,
     HealthModule,

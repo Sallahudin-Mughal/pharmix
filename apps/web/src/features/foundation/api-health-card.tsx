@@ -42,8 +42,8 @@ export function ApiHealthCard() {
             <ActivityIcon className="size-[18px]" />
           </span>
           <div>
-            <p className="text-[15px] font-semibold text-charcoal-900">API health</p>
-            <p className="tabular text-[12px] text-charcoal-500">GET /api/v1/health</p>
+            <p className="text-[15px] font-semibold text-charcoal-900">Service health</p>
+            <p className="tabular text-[12px] text-charcoal-500">Pharmix</p>
           </div>
         </div>
 
@@ -97,9 +97,7 @@ export function ApiHealthCard() {
         ) : (
           <div className="space-y-3">
             <p className="text-small text-charcoal-600">
-              API is not running on{" "}
-              <code className="rounded-xs bg-ivory-200 px-1.5 py-0.5">localhost:4000</code>. Start
-              it with <code className="rounded-xs bg-ivory-200 px-1.5 py-0.5">pnpm dev</code>.
+              Pharmix could not connect. Check your network and try again.
             </p>
             <p className="text-[12px] text-charcoal-500">{state.message}</p>
           </div>

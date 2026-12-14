@@ -1,0 +1,386 @@
+import { importBatches, ImportPanel } from "./import-panel";
+import { messageOf } from "@/lib/api";
+import { Field, RequiredMark } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { DialogClose } from "@/components/ui/dialog-close";
+import { useLayoutEffect, useRef, useState } from "react";
+import {
+  catalog,
+  groups,
+  groupKeys,
+  labelStyle,
+  selectStyle,
+  type Medicine,
+  type References,
+} from "./data";
+
+const fields = {
+  brand: "Brand",
+  generic: "Generic name",
+  form: "Dosage form",
+  strength: "Strength",
+  unit: "Smallest unit",
+  price: "Price per smallest unit (PKR)",
+  barcode: "Barcode",
+  schedule: "Schedule",
+  hsCode: "HS code",
+};
+const flags = {
+  controlled: "Controlled drug",
+  prescriptionRequired: "Prescription required",
+  isTaxInclusive: "Price includes tax",
+};
+export function Editor({
+  item,
+  shared,
+  refs,
+  save,
+  cancel,
+  busy,
+  error,
+  tax,
+  openLists,
+  refresh,
+}: {
+  item: Partial<Medicine>;
+  shared: boolean;
+  refs: References;
+  save: (action: () => Promise<unknown>) => void;
+  cancel: () => void;
+  busy: boolean;
+  error: string;
+  tax: boolean;
+  refresh: () => void;
+  openLists: () => void;
+}) {
+  const [mode, setMode] = useState<"Single" | "Multiple" | "CSV Import">("Single");
+  const [rows, setRows] = useState<number[]>([0]);
+  const nextId = useRef(1);
+  const [issues, setIssues] = useState<Record<number, string>>({});
+  const [status, setStatus] = useState("");
+  const [working, setWorking] = useState(false);
+  const locked = busy || working;
+  const multiple = mode === "Multiple";
+  const csv = mode === "CSV Import";
+  const body = useRef<HTMLDivElement>(null);
+  async function submit() {
+    if (locked || csv || missing.length) return;
+    const forms = Array.from(body.current!.querySelectorAll("form"));
+    const active = multiple ? forms : forms.slice(0, 1);
+    if (!active.every((form) => form.reportValidity())) return;
+    const values = active.map(readMedicine);
+    if (!multiple) {
+      save(() =>
+        catalog.save(
+          "medicines",
+          { ...values[0], globalId: shared ? item.id : item.globalId },
+          shared ? undefined : item.id,
+        ),
+      );
+      return;
+    }
+    setWorking(true);
+    setIssues({});
+    setStatus("");
+    let checked = 0;
+    let created = 0;
+    const remaining = new Set(rows);
+    const errors: Record<number, string> = {};
+    try {
+      await importBatches(
+        values,
+        (value) => value,
+        (count, result) => {
+          for (const e of result.errors) errors[rows[checked + e.index]] = e.message;
+          for (const id of rows.slice(checked, checked + count))
+            if (!errors[id]) remaining.delete(id);
+          checked += count;
+          created += result.created;
+        },
+      );
+      setStatus(created + " saved. " + remaining.size + " to review.");
+    } catch (err) {
+      setStatus(created + " saved. " + messageOf(err, "Save interrupted"));
+    } finally {
+      setWorking(false);
+      if (created) refresh();
+      if (!remaining.size) cancel();
+      else {
+        setRows([...remaining]);
+        setIssues(errors);
+        body.current?.scrollTo(0, 0);
+      }
+    }
+  }
+  const dialog = useRef<HTMLDialogElement>(null);
+  const missing = groupKeys.filter((key) => !refs[key].length);
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    const previousOverflow = document.body.style.overflow;
+    modal.showModal();
+    document.body.style.overflow = "hidden";
+    modal.querySelector<HTMLInputElement>('input[name="brand"]')?.focus();
+    return () => {
+      modal.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="medicine-title"
+      className="m-auto w-[calc(100%-1.5rem)] max-w-4xl overflow-hidden rounded-xl bg-white p-0 text-charcoal-800 shadow-xl backdrop:bg-charcoal-900/50 backdrop:backdrop-blur-sm"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!locked) cancel();
+      }}
+    >
+      <div className="flex max-h-[min(90dvh,850px)] flex-col">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line-soft px-5 py-4 sm:px-7">
+          <h2 id="medicine-title" className="text-h3 font-bold text-charcoal-900">
+            {shared ? "Add from shared catalog" : item.id ? "Edit medicine" : "Add medicine"}
+          </h2>
+          <DialogClose disabled={locked} onClick={cancel} />
+        </header>
+
+        {!item.id && !shared && (
+          <div
+            role="group"
+            aria-label="Add method"
+            className="mx-4 mt-3 flex shrink-0 rounded-lg bg-ivory-100 p-1 sm:mx-7"
+          >
+            {(["Single", "Multiple", "CSV Import"] as const).map((name) => (
+              <button
+                type="button"
+                key={name}
+                disabled={locked}
+                aria-pressed={mode === name}
+                className="flex-1 rounded-md py-2 text-sm font-semibold text-charcoal-600 aria-pressed:bg-white aria-pressed:text-cobalt-700 aria-pressed:shadow-sm"
+                onClick={() => {
+                  if (name === "Multiple" && nextId.current === 1) {
+                    setRows([...rows, nextId.current++]);
+                  }
+                  setMode(name);
+                  body.current?.scrollTo(0, 0);
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+        <div ref={body} className="min-h-0 overflow-y-auto overscroll-contain p-5 sm:px-7">
+          {missing.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-ivory-100 p-3 text-small">
+              <p>
+                Set up {missing.map((key) => groups[key].toLowerCase()).join(", ")} before saving.
+                {!tax &&
+                  missing.includes("taxCategory") &&
+                  " Ask an owner or manager to add a tax category."}
+              </p>
+              <Button disabled={locked} variant="mist" size="sm" onClick={openLists}>
+                Open lists
+              </Button>
+            </div>
+          )}
+
+          <div hidden={!csv}>
+            <ImportPanel complete={refresh} busy={working} setBusy={setWorking} tax={tax} />
+          </div>
+          <div hidden={csv}>
+            {rows.map((id, index) => (
+              <form
+                key={id}
+                hidden={!multiple && index > 0}
+                className="space-y-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submit();
+                }}
+              >
+                <fieldset disabled={locked} className="min-w-0 space-y-5">
+                  {multiple && (
+                    <div className="flex items-center justify-between rounded-md bg-ivory-100 px-3 py-1">
+                      <h3 className="font-bold">Medicine {index + 1}</h3>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={rows.length === 1}
+                        onClick={() => {
+                          setRows(rows.filter((row) => row !== id));
+                          setStatus("");
+                        }}
+                      >
+                        Remove medicine
+                      </Button>
+                    </div>
+                  )}
+                  {multiple && issues[id] && (
+                    <p role="alert" className="text-small text-danger-500">
+                      {issues[id]}
+                    </p>
+                  )}
+                  <MedicineFields item={item} refs={refs} />
+                </fieldset>
+                {multiple && index < rows.length - 1 && <hr className="my-6 border-line-soft" />}
+              </form>
+            ))}
+          </div>
+        </div>
+        <footer className="shrink-0 border-t border-line-soft px-4 py-3 sm:px-7">
+          {!csv && (multiple ? status : error) && (
+            <p role="alert" className="mb-2 max-h-16 overflow-auto text-small text-danger-500">
+              {multiple ? status : error}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {multiple && (
+              <Button
+                size="sm"
+                variant="mist"
+                className="mr-auto"
+                disabled={locked}
+                onClick={() => {
+                  setRows([...rows, nextId.current++]);
+                  setStatus("");
+                  requestAnimationFrame(() =>
+                    body.current
+                      ?.querySelector<HTMLInputElement>('form:last-child input[name="brand"]')
+                      ?.focus(),
+                  );
+                }}
+              >
+                + Add another
+              </Button>
+            )}
+            {csv ? (
+              <DialogClose disabled={locked} onClick={cancel} />
+            ) : (
+              <Button
+                variant="ghost"
+                className={multiple ? "hidden sm:inline-flex" : undefined}
+                disabled={locked}
+                onClick={cancel}
+              >
+                Cancel
+              </Button>
+            )}
+            {!csv && (
+              <Button disabled={locked || !!missing.length} onClick={submit}>
+                {locked ? "Saving…" : multiple ? "Save all (" + rows.length + ")" : "Save medicine"}
+              </Button>
+            )}
+          </div>
+        </footer>
+      </div>
+    </dialog>
+  );
+}
+
+function readMedicine(form: HTMLFormElement) {
+  const data = new FormData(form);
+  const factors = data.getAll("factor");
+  return {
+    ...Object.fromEntries(
+      Object.keys(fields)
+        .concat(groupKeys)
+        .map((key) => [key, data.get(key) || null]),
+    ),
+    ...Object.fromEntries(Object.keys(flags).map((key) => [key, data.has(key)])),
+    units: data.getAll("pack").map((name, i) => ({ name, factor: Number(factors[i]) })),
+  };
+}
+
+function MedicineFields({ item, refs }: { item: Partial<Medicine>; refs: References }) {
+  const [units, setUnits] = useState(item.units ?? []);
+  return (
+    <>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {Object.entries(fields).map(([key, label]) => (
+          <Field
+            key={key}
+            name={key}
+            label={label}
+            maxLength={120}
+            required={!["schedule", "hsCode", "barcode"].includes(key)}
+            defaultValue={String(item[key as keyof Medicine] ?? "")}
+            inputMode={key === "price" ? "decimal" : undefined}
+          />
+        ))}
+        {groupKeys.map((key) => (
+          <label key={key} className={labelStyle}>
+            {groups[key]} <RequiredMark />
+            <select name={key} required className={selectStyle} defaultValue={item[key] ?? ""}>
+              <option value="">Select {groups[key].toLowerCase()}</option>
+              {refs[key].map((row) => (
+                <option key={row.id}>{row.name}</option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-5">
+        {Object.entries(flags).map(([key, label]) => (
+          <label key={key} className="flex items-center gap-2 text-small">
+            <input
+              type="checkbox"
+              name={key}
+              defaultChecked={Boolean(item[key as keyof Medicine])}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      <fieldset className="space-y-3 border-t border-line-soft pt-4">
+        <legend className="font-semibold">Pack conversions</legend>
+        <p className="text-small text-charcoal-600">
+          Enter the number of smallest units in each pack. For example, a strip has 10 tablets and a
+          box has 100.
+        </p>
+        {units.map((unit, index) => (
+          <div key={index} className="flex flex-wrap items-end gap-3">
+            <Field
+              name="pack"
+              label="Pack name"
+              required
+              value={unit.name}
+              onChange={(e) =>
+                setUnits(
+                  units.map((row, i) => (i === index ? { ...row, name: e.target.value } : row)),
+                )
+              }
+            />
+            <Field
+              name="factor"
+              label="Smallest units"
+              type="number"
+              min={2}
+              max={2147483647}
+              required
+              value={unit.factor || ""}
+              onChange={(e) =>
+                setUnits(
+                  units.map((row, i) =>
+                    i === index ? { ...row, factor: Number(e.target.value) } : row,
+                  ),
+                )
+              }
+            />
+            <Button variant="ghost" onClick={() => setUnits(units.filter((_, i) => i !== index))}>
+              Remove
+            </Button>
+          </div>
+        ))}
+        <Button
+          variant="mist"
+          size="sm"
+          disabled={units.length >= 12}
+          onClick={() => setUnits([...units, { name: "", factor: 0 }])}
+        >
+          Add pack
+        </Button>
+      </fieldset>
+    </>
+  );
+}

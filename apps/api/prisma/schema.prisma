@@ -42,26 +42,182 @@ enum DocumentType {
 
 /// A tenant is one pharmacy business. `id` doubles as the RLS tenant key.
 model Tenant {
-  id                     String       @id @default(uuid()) @db.Uuid
-  name                   String       @db.VarChar(160)
-  slug                   String       @unique @db.VarChar(64)
-  businessType           BusinessType @default(RETAIL) @map("business_type")
-  fbrIntegrationRequired Boolean      @default(false) @map("fbr_integration_required")
-  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  expiryClaims ExpiryClaim[]
+  priceLists PriceList[]
+  customerRows           Customer[]
+  shiftRows              Shift[]
+  saleReturnRows         SaleReturn[]
+  prescriptionRows       Prescription[]
+  saleRows               Sale[]
+  saleItemRows           SaleItem[]
+  saleTaxRows            SaleTax[]
+  salePaymentRows        SalePayment[]
+  heldBillRows           HeldBill[]
+  adjustments            StockAdjustment[]
+  exceptions             StockException[]
+  reorderLevels          ReorderLevel[]
+  supplierRows           Supplier[]
+  purchaseOrderRows      PurchaseOrder[]
+  purchaseOrderItemRows  PurchaseOrderItem[]
+  grnRows                Grn[]
+  grnItemRows            GrnItem[]
+  stockBatchRows         StockBatch[]
+  stockMovementRows      StockMovement[]
+  purchaseReturnRows     PurchaseReturn[]
+  ledgerEntryRows        LedgerEntry[]
+  paymentRows            Payment[]
+  paymentAllocationRows  PaymentAllocation[]
+  id                     String              @id @default(uuid()) @db.Uuid
+  name                   String              @db.VarChar(160)
+  slug                   String              @unique @db.VarChar(64)
+  businessType           BusinessType        @default(RETAIL) @map("business_type")
+  fbrIntegrationRequired Boolean             @default(false) @map("fbr_integration_required")
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   users               User[]
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
   auditLogs           AuditLog[]
   directory           TenantDirectory?
+  suspension          PlatformSuspension?
   branches            Branch[]
   userBranchAccess    UserBranchAccess[]
   featureFlags        FeatureFlag[]
   documentSequences   DocumentSequence[]
   userInvites         UserInvite[]
+  manufacturers       Manufacturer[]
+  categories          Category[]
+  taxCategories       TaxCategory[]
+  medicines           Medicine[]
 
   @@map("tenants")
+}
+
+model PlatformSuspension {
+  tenantId  String   @id @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("platform_suspensions")
+}
+
+model Manufacturer {
+  id        String     @id @default(uuid()) @db.Uuid
+  tenantId  String     @map("tenant_id") @db.Uuid
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String     @db.VarChar(120)
+  medicines Medicine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("manufacturers")
+}
+
+model Category {
+  id        String     @id @default(uuid()) @db.Uuid
+  tenantId  String     @map("tenant_id") @db.Uuid
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String     @db.VarChar(120)
+  medicines Medicine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("categories")
+}
+
+model TaxCategory {
+  id        String     @id @default(uuid()) @db.Uuid
+  tenantId  String     @map("tenant_id") @db.Uuid
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String     @db.VarChar(120)
+  medicines Medicine[]
+  rules     TaxRule[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("tax_categories")
+}
+
+model GlobalMedicine {
+  id           String     @id @default(uuid()) @db.Uuid
+  brand        String
+  generic      String
+  form         String
+  strength     String
+  manufacturer String
+  barcode      String?    @unique
+  overrides    Medicine[]
+
+  @@map("global_medicines")
+}
+
+model Medicine {
+  rates PriceListItem[]
+  schemeItems SchemeItem[]
+  saleItemRows          SaleItem[]
+  reorderLevels         ReorderLevel[]
+  purchaseOrderItemRows PurchaseOrderItem[]
+  grnItemRows           GrnItem[]
+  stockBatchRows        StockBatch[]
+  id                    String              @id @default(uuid()) @db.Uuid
+  tenantId              String              @map("tenant_id") @db.Uuid
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  globalId              String?             @map("global_id") @db.Uuid
+  global                GlobalMedicine?     @relation(fields: [globalId], references: [id], onDelete: Restrict)
+  brand                 String
+  generic               String
+  form                  String
+  strength              String
+  barcode               String?
+  schedule              String?
+  controlled            Boolean             @default(false)
+  prescriptionRequired  Boolean             @default(false) @map("prescription_required")
+  isTaxInclusive        Boolean             @default(false) @map("is_tax_inclusive")
+  hsCode                String?             @map("hs_code")
+  unit                  String
+  pricePaisa            BigInt              @map("price_paisa")
+  manufacturerId        String              @map("manufacturer_id") @db.Uuid
+  manufacturer          Manufacturer        @relation(fields: [tenantId, manufacturerId], references: [tenantId, id], onDelete: NoAction)
+  categoryId            String              @map("category_id") @db.Uuid
+  category              Category            @relation(fields: [tenantId, categoryId], references: [tenantId, id], onDelete: NoAction)
+  taxCategoryId         String              @map("tax_category_id") @db.Uuid
+  taxCategory           TaxCategory         @relation(fields: [tenantId, taxCategoryId], references: [tenantId, id], onDelete: NoAction)
+  units                 MedicineUnit[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, globalId])
+  @@unique([tenantId, barcode])
+  @@unique([tenantId, brand, generic, form, strength, manufacturerId])
+  @@index([tenantId, brand, id])
+  @@map("medicines")
+}
+
+model MedicineUnit {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  medicineId String   @map("medicine_id") @db.Uuid
+  medicine   Medicine @relation(fields: [tenantId, medicineId], references: [tenantId, id], onDelete: Cascade)
+  name       String
+  factor     Int
+
+  @@unique([tenantId, medicineId, name])
+  @@map("medicine_units")
+}
+
+model TaxRule {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  taxCategoryId String      @map("tax_category_id") @db.Uuid
+  taxCategory   TaxCategory @relation(fields: [tenantId, taxCategoryId], references: [tenantId, id], onDelete: Cascade)
+  code          String
+  buyerType     String      @map("buyer_type")
+  rateBps       Int         @map("rate_bps")
+  validFrom     DateTime    @map("valid_from") @db.Date
+  validTo       DateTime?   @map("valid_to") @db.Date
+
+  @@unique([tenantId, taxCategoryId, code, buyerType, validFrom])
+  @@map("tax_rules")
 }
 
 model User {
@@ -164,15 +320,28 @@ model AuditLog {
 /// A physical location of the business. Every tenant starts with one MAIN
 /// branch; documents (sales, purchases, …) are numbered per branch.
 model Branch {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @map("tenant_id") @db.Uuid
-  name      String   @db.VarChar(120)
-  code      String   @db.VarChar(16)
-  address   String?  @db.VarChar(400)
-  phone     String?  @db.VarChar(32)
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  shiftRows          Shift[]
+  saleReturnRows     SaleReturn[]
+  saleRows           Sale[]
+  heldBillRows       HeldBill[]
+  adjustments        StockAdjustment[]
+  exceptions         StockException[]
+  reorderLevels      ReorderLevel[]
+  purchaseOrderRows  PurchaseOrder[]
+  grnRows            Grn[]
+  stockBatchRows     StockBatch[]
+  purchaseReturnRows PurchaseReturn[]
+  ledgerEntryRows    LedgerEntry[]
+  paymentRows        Payment[]
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  name               String            @db.VarChar(120)
+  code               String            @db.VarChar(16)
+  address            String?           @db.VarChar(400)
+  phone              String?           @db.VarChar(32)
+  isActive           Boolean           @default(true) @map("is_active")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   userAccess        UserBranchAccess[]
@@ -283,4 +452,579 @@ model UserInvite {
   @@index([tenantId, userId])
   @@index([expiresAt])
   @@map("user_invites")
+}
+
+model Supplier {
+  expiryClaims ExpiryClaim[]
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  name              String
+  contact           String
+  ntn               String
+  strn              String
+  termsDays         Int             @map("terms_days")
+  archived          Boolean
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant            Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseOrderRows PurchaseOrder[]
+  grnRows           Grn[]
+
+  @@index([tenantId], map: "suppliers_lookup")
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id                    String              @id @default(uuid()) @db.Uuid
+  tenantId              String              @map("tenant_id") @db.Uuid
+  branchId              String              @map("branch_id") @db.Uuid
+  supplierId            String              @map("supplier_id") @db.Uuid
+  number                String
+  fiscalYear            String              @map("fiscal_year")
+  status                String
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch                Branch              @relation(fields: [branchId], references: [id], onDelete: NoAction)
+  supplier              Supplier            @relation(fields: [supplierId], references: [id], onDelete: NoAction)
+  purchaseOrderItemRows PurchaseOrderItem[]
+  grnRows               Grn[]
+
+  @@index([tenantId, branchId], map: "purchase_orders_lookup")
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  orderId       String        @map("order_id") @db.Uuid
+  medicineId    String        @map("medicine_id") @db.Uuid
+  label         String
+  packs         Int
+  packSize      Int           @map("pack_size")
+  packCostPaisa BigInt        @map("pack_cost_paisa")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order         PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: NoAction)
+  medicine      Medicine      @relation(fields: [medicineId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, orderId], map: "purchase_order_items_lookup")
+  @@map("purchase_order_items")
+}
+
+model Grn {
+  id                 String           @id @default(uuid()) @db.Uuid
+  tenantId           String           @map("tenant_id") @db.Uuid
+  branchId           String           @map("branch_id") @db.Uuid
+  supplierId         String           @map("supplier_id") @db.Uuid
+  orderId            String?          @map("order_id") @db.Uuid
+  number             String
+  fiscalYear         String           @map("fiscal_year")
+  totalPaisa         BigInt           @map("total_paisa")
+  paidPaisa          BigInt           @map("paid_paisa")
+  returnedPaisa      BigInt           @map("returned_paisa")
+  status             String
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant             Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch             Branch           @relation(fields: [branchId], references: [id], onDelete: NoAction)
+  supplier           Supplier         @relation(fields: [supplierId], references: [id], onDelete: NoAction)
+  order              PurchaseOrder?   @relation(fields: [orderId], references: [id], onDelete: NoAction)
+  grnItemRows        GrnItem[]
+  purchaseReturnRows PurchaseReturn[]
+
+  @@index([tenantId, branchId, createdAt], map: "grns_report_date")
+  @@index([tenantId, branchId, orderId], map: "grns_lookup")
+  @@map("grns")
+}
+
+model GrnItem {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  grnId          String       @map("grn_id") @db.Uuid
+  medicineId     String       @map("medicine_id") @db.Uuid
+  batchNo        String       @map("batch_no")
+  expiry         DateTime     @db.Date
+  packs          Int
+  bonus          Int
+  packSize       Int          @map("pack_size")
+  packCostPaisa  BigInt       @map("pack_cost_paisa")
+  mrpPaisa       BigInt       @map("mrp_paisa")
+  tpPaisa        BigInt       @map("tp_paisa")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  grn            Grn          @relation(fields: [grnId], references: [id], onDelete: NoAction)
+  medicine       Medicine     @relation(fields: [medicineId], references: [id], onDelete: NoAction)
+  stockBatchRows StockBatch[]
+
+  @@index([tenantId, grnId], map: "grn_items_lookup")
+  @@map("grn_items")
+}
+
+model StockBatch {
+  saleItemRows       SaleItem[]
+  adjustments        StockAdjustment[]
+  exceptions         StockException[]
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  branchId           String            @map("branch_id") @db.Uuid
+  itemId             String?           @map("item_id") @db.Uuid
+  medicineId         String            @map("medicine_id") @db.Uuid
+  batchNo            String            @map("batch_no")
+  expiry             DateTime          @db.Date
+  quantity           Int
+  packCostPaisa      BigInt            @map("pack_cost_paisa")
+  packSize           Int               @map("pack_size")
+  mrpPaisa           BigInt            @map("mrp_paisa")
+  tpPaisa            BigInt            @map("tp_paisa")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch             Branch            @relation(fields: [branchId], references: [id], onDelete: NoAction)
+  item               GrnItem?          @relation(fields: [itemId], references: [id], onDelete: NoAction)
+  medicine           Medicine          @relation(fields: [medicineId], references: [id], onDelete: NoAction)
+  stockMovementRows  StockMovement[]
+  purchaseReturnRows PurchaseReturn[]
+
+  @@index([tenantId, branchId], map: "stock_batches_lookup")
+  @@map("stock_batches")
+}
+
+model StockMovement {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  batchId      String     @map("batch_id") @db.Uuid
+  fromBranchId String?    @map("from_branch_id") @db.Uuid
+  toBranchId   String?    @map("to_branch_id") @db.Uuid
+  type         String
+  quantity     Int
+  documentId   String     @map("document_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  batch        StockBatch @relation(fields: [batchId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId], map: "stock_movements_lookup")
+  @@index([tenantId, batchId, createdAt], map: "stock_movements_batch")
+  @@map("stock_movements")
+}
+
+model PurchaseReturn {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @map("tenant_id") @db.Uuid
+  branchId    String     @map("branch_id") @db.Uuid
+  grnId       String     @map("grn_id") @db.Uuid
+  batchId     String     @map("batch_id") @db.Uuid
+  quantity    Int
+  amountPaisa BigInt     @map("amount_paisa")
+  reason      String
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch      Branch     @relation(fields: [branchId], references: [id], onDelete: NoAction)
+  grn         Grn        @relation(fields: [grnId], references: [id], onDelete: NoAction)
+  batch       StockBatch @relation(fields: [batchId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, branchId, createdAt], map: "purchase_returns_report_date")
+  @@index([tenantId, branchId, grnId], map: "purchase_returns_lookup")
+  @@map("purchase_returns")
+}
+
+model LedgerEntry {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  partyType   String   @map("party_type")
+  partyId     String   @map("party_id") @db.Uuid
+  documentId  String   @map("document_id") @db.Uuid
+  type        String
+  creditPaisa BigInt   @map("credit_paisa")
+  debitPaisa  BigInt   @map("debit_paisa")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, branchId, partyId], map: "ledger_entries_lookup")
+  @@map("ledger_entries")
+}
+
+model Payment {
+  shift                 Shift?              @relation(fields: [shiftId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  shiftId               String?             @map("shift_id") @db.Uuid
+  requestId             String?             @map("request_id") @db.Uuid
+  id                    String              @id @default(uuid()) @db.Uuid
+  tenantId              String              @map("tenant_id") @db.Uuid
+  branchId              String              @map("branch_id") @db.Uuid
+  partyType             String              @map("party_type")
+  partyId               String              @map("party_id") @db.Uuid
+  collectedBy           String              @map("collected_by") @db.Uuid
+  method                String
+  amountPaisa           BigInt              @map("amount_paisa")
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch                Branch              @relation(fields: [branchId], references: [id], onDelete: NoAction)
+  paymentAllocationRows PaymentAllocation[]
+
+  @@index([tenantId, branchId, partyId], map: "payments_lookup")
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  paymentId   String   @map("payment_id") @db.Uuid
+  documentId  String   @map("document_id") @db.Uuid
+  amountPaisa BigInt   @map("amount_paisa")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payment     Payment  @relation(fields: [paymentId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, paymentId], map: "payment_allocations_lookup")
+  @@index([tenantId, documentId], map: "opening_allocations")
+  @@map("payment_allocations")
+}
+
+model StockAdjustment {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @map("tenant_id") @db.Uuid
+  branchId    String     @map("branch_id") @db.Uuid
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  branch      Branch     @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  batchId     String     @map("batch_id") @db.Uuid
+  batch       StockBatch @relation(fields: [batchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  reviewedAt  DateTime?  @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy  String?    @map("reviewed_by") @db.Uuid
+  expected    Int
+  counted     Int
+  kind        String
+  reason      String
+  status      String     @default("PENDING")
+  requestedBy String     @map("requested_by") @db.Uuid
+
+  @@index([tenantId, branchId], map: "stock_adjustments_scope")
+  @@map("stock_adjustments")
+}
+
+model StockException {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  branchId   String     @map("branch_id") @db.Uuid
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  branch     Branch     @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  batchId    String     @map("batch_id") @db.Uuid
+  batch      StockBatch @relation(fields: [batchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  reviewedAt DateTime?  @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy String?    @map("reviewed_by") @db.Uuid
+  kind       String
+  detail     String
+
+  @@index([tenantId, branchId], map: "stock_exceptions_scope")
+  @@map("stock_exceptions")
+}
+
+model ReorderLevel {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  medicineId String   @map("medicine_id") @db.Uuid
+  medicine   Medicine @relation(fields: [medicineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  level      Int
+
+  @@unique([tenantId, branchId, medicineId])
+  @@map("reorder_levels")
+}
+
+model Sale {
+  saleReturnRows   SaleReturn[]
+  prescriptionRows Prescription[]
+  customer         Customer?      @relation(fields: [customerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  shift            Shift?         @relation(fields: [shiftId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customerId       String?        @map("customer_id") @db.Uuid
+  shiftId          String?        @map("shift_id") @db.Uuid
+  paidPaisa        BigInt?        @map("paid_paisa")
+  returnedPaisa    BigInt         @default(0) @map("returned_paisa")
+  status           String         @default("PAID")
+  id               String         @id @default(uuid()) @db.Uuid
+  tenantId         String         @map("tenant_id") @db.Uuid
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  branchId         String         @map("branch_id") @db.Uuid
+  branch           Branch         @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  cashierId        String         @map("cashier_id") @db.Uuid
+  requestId        String         @map("request_id") @db.Uuid
+  number           String
+  fiscalYear       String         @map("fiscal_year")
+  saleType         String         @map("sale_type")
+  buyerType        String         @map("buyer_type")
+  subtotalPaisa    BigInt         @map("subtotal_paisa")
+  discountPaisa    BigInt         @map("discount_paisa")
+  taxPaisa         BigInt         @map("tax_paisa")
+  roundOffPaisa    BigInt         @map("round_off_paisa")
+  totalPaisa       BigInt         @map("total_paisa")
+  fbrInvoiceNo     String?        @map("fbr_invoice_no")
+  fbrStatus        String         @map("fbr_status")
+  isOffline        Boolean        @map("is_offline")
+  fbrSyncedAt      DateTime?      @map("fbr_synced_at") @db.Timestamptz(6)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  saleItemRows     SaleItem[]
+  saleTaxRows      SaleTax[]
+  salePaymentRows  SalePayment[]
+
+  @@unique([tenantId, requestId])
+  @@index([tenantId, branchId, createdAt], map: "sales_report_date")
+  @@index([tenantId, branchId, customerId], map: "sales_customer")
+  @@index([tenantId, shiftId], map: "sales_shift")
+  @@index([tenantId, branchId], map: "sales_scope")
+  @@map("sales")
+}
+
+model SaleItem {
+  saleReturnRows    SaleReturn[]
+  id                String       @id @default(uuid()) @db.Uuid
+  tenantId          String       @map("tenant_id") @db.Uuid
+  tenant            Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  saleId            String       @map("sale_id") @db.Uuid
+  sale              Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  medicineId        String       @map("medicine_id") @db.Uuid
+  medicine          Medicine     @relation(fields: [medicineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  batchId           String       @map("batch_id") @db.Uuid
+  batch             StockBatch   @relation(fields: [batchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  label             String
+  batchNo           String       @map("batch_no")
+  expiry            DateTime     @db.Date
+  unit              String
+  factor            Int
+  quantity          Int
+  unitPricePaisa    BigInt       @map("unit_price_paisa")
+  discountPaisa     BigInt       @map("discount_paisa")
+  billDiscountPaisa BigInt       @map("bill_discount_paisa")
+  taxRateBps        Int          @map("tax_rate_bps")
+  taxPaisa          BigInt       @map("tax_paisa")
+  lineTotalPaisa    BigInt       @map("line_total_paisa")
+  costTotalPaisa    BigInt       @map("cost_total_paisa")
+  mrpPaisa          BigInt       @map("mrp_paisa")
+  packSize          Int          @map("pack_size")
+  hsCode            String?      @map("hs_code")
+  priceListId       String?      @map("price_list_id") @db.Uuid
+  bonusQuantity     Int          @default(0) @map("bonus_quantity")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  saleTaxRows       SaleTax[]
+
+  @@index([tenantId, batchId, createdAt], map: "sale_items_report_date")
+  @@index([tenantId, saleId], map: "sale_items_scope")
+  @@map("sale_items")
+}
+
+model SaleTax {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  saleId      String   @map("sale_id") @db.Uuid
+  sale        Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  saleItemId  String   @map("sale_item_id") @db.Uuid
+  saleItem    SaleItem @relation(fields: [saleItemId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  code        String
+  rateBps     Int      @map("rate_bps")
+  basePaisa   BigInt   @map("base_paisa")
+  amountPaisa BigInt   @map("amount_paisa")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, saleId], map: "sale_taxes_scope")
+  @@map("sale_taxes")
+}
+
+model SalePayment {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  saleId      String   @map("sale_id") @db.Uuid
+  sale        Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  method      String
+  amountPaisa BigInt   @map("amount_paisa")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, saleId], map: "sale_payments_scope")
+  @@map("sale_payments")
+}
+
+model HeldBill {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  branchId  String   @map("branch_id") @db.Uuid
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  cashierId String   @map("cashier_id") @db.Uuid
+  cart      Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, branchId], map: "held_bills_scope")
+  @@map("held_bills")
+}
+
+model CustomerType {
+  code      String     @id
+  label     String
+  customers Customer[]
+
+  @@map("customer_types")
+}
+
+model Customer {
+  priceListId String? @map("price_list_id") @db.Uuid
+  priceList PriceList? @relation(fields:[tenantId,priceListId],references:[tenantId,id],onDelete:NoAction,onUpdate:NoAction)
+  discountBps Int @default(0) @map("discount_bps")
+  customerType     String       @default("RETAIL") @map("customer_type")
+  type             CustomerType @relation(fields: [customerType], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  licenseNo        String?      @map("license_no")
+  licenseExpiry    DateTime?    @map("license_expiry") @db.Date
+  creditLimitPaisa BigInt?      @map("credit_limit_paisa")
+  creditDays       Int?         @map("credit_days")
+  blocked          Boolean      @default(false)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  saleRows    Sale[]
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  name        String
+  phone       String
+  ntn         String
+  strn        String
+  filerStatus String   @map("filer_status")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, name], map: "customers_scope")
+  @@map("customers")
+}
+
+model PriceList {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ tenantId String @map("tenant_id") @db.Uuid
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ name String
+ isDefault Boolean @default(false) @map("is_default")
+ rates PriceListItem[]
+ schemes Scheme[]
+ customers Customer[]
+ @@unique([tenantId,id])
+ @@unique([tenantId,name])
+ @@map("price_lists")
+}
+
+model PriceListItem {
+ tenantId String @map("tenant_id") @db.Uuid
+ listId String @map("list_id") @db.Uuid
+ medicineId String @map("medicine_id") @db.Uuid
+ effective DateTime @db.Date
+ rate BigInt
+ discountBps Int @map("discount_bps")
+ list PriceList @relation(fields:[tenantId,listId],references:[tenantId,id],onDelete:Cascade,onUpdate:NoAction)
+ medicine Medicine @relation(fields:[tenantId,medicineId],references:[tenantId,id],onDelete:NoAction,onUpdate:NoAction)
+ @@id([tenantId,listId,medicineId,effective])
+ @@map("price_list_items")
+}
+
+model Scheme {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ tenantId String @map("tenant_id") @db.Uuid
+ listId String @map("list_id") @db.Uuid
+ name String
+ starts DateTime @db.Date
+ ends DateTime @db.Date
+ priority Int
+ enabled Boolean @default(true)
+ list PriceList @relation(fields:[tenantId,listId],references:[tenantId,id],onDelete:Cascade,onUpdate:NoAction)
+ items SchemeItem[]
+ @@unique([tenantId,id])
+ @@map("schemes")
+}
+
+model SchemeItem {
+ tenantId String @map("tenant_id") @db.Uuid
+ schemeId String @map("scheme_id") @db.Uuid
+ medicineId String @map("medicine_id") @db.Uuid
+ buy Int
+ bonus Int
+ scheme Scheme @relation(fields:[tenantId,schemeId],references:[tenantId,id],onDelete:Cascade,onUpdate:NoAction)
+ medicine Medicine @relation(fields:[tenantId,medicineId],references:[tenantId,id],onDelete:NoAction,onUpdate:NoAction)
+ @@id([tenantId,schemeId,medicineId])
+ @@map("scheme_items")
+}
+
+model Shift {
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  saleReturnRows SaleReturn[]
+  saleRows       Sale[]
+  paymentRows    Payment[]
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  branchId       String       @map("branch_id") @db.Uuid
+  cashierId      String       @map("cashier_id") @db.Uuid
+  openedAt       DateTime     @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt       DateTime?    @map("closed_at") @db.Timestamptz(6)
+  openingPaisa   BigInt       @map("opening_paisa")
+  countedPaisa   BigInt?      @map("counted_paisa")
+  expectedPaisa  BigInt?      @map("expected_paisa")
+  report         Json?
+
+  @@index([tenantId, branchId, cashierId], map: "shifts_scope")
+  @@map("shifts")
+}
+
+model SaleReturn {
+  expiryClaim ExpiryClaim?
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sale           Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  saleItem       SaleItem @relation(fields: [saleItemId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  shift          Shift?   @relation(fields: [shiftId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branch         Branch   @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  requestId      String   @map("request_id") @db.Uuid
+  saleId         String   @map("sale_id") @db.Uuid
+  saleItemId     String   @map("sale_item_id") @db.Uuid
+  shiftId        String?  @map("shift_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  cashierId      String   @map("cashier_id") @db.Uuid
+  number         String
+  fiscalYear     String   @map("fiscal_year")
+  quantity       Int
+  amountPaisa    BigInt   @map("amount_paisa")
+  costTotalPaisa BigInt   @map("cost_total_paisa")
+  taxPaisa       BigInt   @map("tax_paisa")
+  refundPaisa    BigInt   @map("refund_paisa")
+  method         String
+  reason         String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, branchId, createdAt], map: "sale_returns_report_date")
+  @@index([tenantId, saleId], map: "sale_returns_scope")
+  @@map("sale_returns")
+}
+
+model ExpiryClaim {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  returnId String @unique @map("return_id") @db.Uuid
+  customerReturn SaleReturn @relation(fields: [returnId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  supplierId String @map("supplier_id") @db.Uuid
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  status String @default("PENDING")
+  requestedPaisa BigInt @map("requested_paisa")
+  settledPaisa BigInt? @map("settled_paisa")
+  settlementReference String? @map("settlement_reference")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  approvedAt DateTime? @map("approved_at") @db.Timestamptz(6)
+  settledAt DateTime? @map("settled_at") @db.Timestamptz(6)
+  @@index([tenantId, createdAt], map: "expiry_claims_tenant")
+  @@map("expiry_claims")
+}
+
+model Prescription {
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  saleId    String   @map("sale_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, saleId], map: "prescriptions_scope")
+  @@map("prescriptions")
 }

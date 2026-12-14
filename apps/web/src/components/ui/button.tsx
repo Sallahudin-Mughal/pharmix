@@ -8,7 +8,7 @@ type Size = "sm" | "md" | "lg";
 const VARIANT: Record<Variant, string> = {
   primary: "bg-cobalt-glow text-white shadow-cobalt hover:brightness-[1.05] active:brightness-95",
   secondary: "bg-charcoal-900 text-ivory-50 shadow-sm hover:bg-charcoal-800",
-  mist: "border border-mist-200 bg-mist-100 text-charcoal-800 hover:bg-mist-200",
+  mist: "border border-line-strong bg-white text-charcoal-800 shadow-xs hover:border-cobalt-300 hover:bg-cobalt-50",
   ghost: "text-charcoal-700 hover:bg-ivory-200",
 };
 
@@ -27,7 +27,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export function buttonClass(variant: Variant = "primary", size: Size = "md", extra?: string) {
   return cn(
-    "inline-flex select-none items-center justify-center rounded-md font-semibold transition duration-base ease-soft",
+    "action-button inline-flex select-none items-center justify-center rounded-md font-semibold transition duration-base ease-soft",
     "disabled:pointer-events-none disabled:opacity-45",
     VARIANT[variant],
     SIZE[size],

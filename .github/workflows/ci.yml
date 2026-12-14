@@ -65,6 +65,7 @@ jobs:
           psql -h localhost -U pharmix -d pharmix -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE pharma_owner LOGIN PASSWORD 'pharma_owner' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
           CREATE ROLE pharma_app LOGIN PASSWORD 'pharma_app' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE EXTENSION IF NOT EXISTS pg_trgm;
           REVOKE ALL ON DATABASE pharmix FROM PUBLIC;
           GRANT CONNECT, TEMPORARY ON DATABASE pharmix TO pharma_owner;
           GRANT CONNECT ON DATABASE pharmix TO pharma_app;

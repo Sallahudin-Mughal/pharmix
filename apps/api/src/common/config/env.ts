@@ -7,6 +7,9 @@ import { z } from "zod";
  * `validate` receives the merged object (process.env + .env files).
  */
 const envSchema = z.object({
+  PLATFORM_DATABASE_URL: z.string().url().optional(),
+  PLATFORM_EMAIL: z.string().email().optional(),
+  PLATFORM_PASSWORD_HASH: z.string().min(1).optional(),
   TENANT_PLANS: z
     .string()
     .default("{}")

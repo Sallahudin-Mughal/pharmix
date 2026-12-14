@@ -1,0 +1,83 @@
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes expand {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard {
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .dashboard > header,
+  .card,
+  .dashboard section {
+    animation: rise 460ms var(--ease-out) backwards;
+  }
+
+  .dashboard section {
+    animation-delay: 160ms;
+  }
+
+  .dashboard section:nth-child(2) {
+    animation-delay: 220ms;
+  }
+
+  .dashboard section:nth-child(3),
+  .dashboard > section {
+    animation-delay: 280ms;
+  }
+
+  .card {
+    transition:
+      translate 220ms var(--ease-out),
+      box-shadow 220ms,
+      border-color 220ms;
+  }
+
+  .card:is(:hover, :focus-visible) {
+    translate: 0 -2px;
+    box-shadow: 0 12px 26px -10px rgb(80 101 246 / 28%);
+  }
+
+  .card:active {
+    translate: 0 -1px;
+  }
+
+  .value {
+    display: block;
+    animation: rise 480ms var(--ease-out) backwards;
+    animation-delay: inherit;
+  }
+
+  .card > p {
+    animation-delay: inherit;
+  }
+
+  .bar {
+    animation: grow 560ms var(--ease-out) backwards;
+    transition:
+      height 400ms var(--ease-out),
+      bottom 400ms var(--ease-out),
+      background-color 160ms;
+  }
+
+  .fill {
+    transform-origin: left;
+    animation: expand 680ms var(--ease-out) 300ms backwards;
+    transition: width 400ms var(--ease-out);
+  }
+}

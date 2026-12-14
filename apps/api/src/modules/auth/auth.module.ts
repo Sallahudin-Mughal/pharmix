@@ -38,7 +38,7 @@ import { TokenService } from "./token.service";
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
-  exports: [TokenService, AuthMiddleware],
+  exports: [AuthService, TokenService, AuthMiddleware],
 })
 export class AuthModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

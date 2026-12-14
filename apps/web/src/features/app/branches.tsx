@@ -1,4 +1,5 @@
 "use client";
+import { success } from "@/lib/notifications";
 
 import { useState } from "react";
 
@@ -12,7 +13,6 @@ import { useSession } from "@/features/app/session";
 export function Branches() {
   const { can, activeBranch, setBranch, allBranches, branches, refresh } = useSession();
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const manage = can("branch.manage");
 
@@ -31,7 +31,6 @@ export function Branches() {
       </header>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
-      {notice ? <Alert tone="success">{notice}</Alert> : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_0.8fr]">
         <section className="surface overflow-hidden">
@@ -74,10 +73,10 @@ export function Branches() {
                           size="sm"
                           onClick={async () => {
                             setError(null);
-                            setNotice(null);
+
                             try {
                               await branchApi.update(branch.id, { isActive: false });
-                              setNotice(`${branch.name} deactivated.`);
+                              success(`${branch.name} deactivated.`);
                               await refresh();
                             } catch (caught) {
                               setError(messageOf(caught, "Could not deactivate the branch."));
@@ -99,7 +98,7 @@ export function Branches() {
           <CreateBranchForm
             onCreated={async (branch) => {
               setError(null);
-              setNotice(`${branch.name} created.`);
+              success(`${branch.name} created.`);
               await refresh();
               setBranch(branch.id);
             }}

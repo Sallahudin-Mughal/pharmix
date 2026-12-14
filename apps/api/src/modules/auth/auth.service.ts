@@ -13,6 +13,7 @@ import { BusinessType, Prisma, UserStatus, type UserRole } from "@prisma/client"
 import { AuditService } from "../../common/audit/audit.service";
 import { PermissionsService } from "../../common/auth/permissions.service";
 import { hashPassword, verifyPassword } from "../../common/crypto/password";
+import { assertActive } from "../../common/auth/suspension";
 import { FeaturesService, type FeatureMap } from "../../common/features/features.service";
 import { MailService } from "../../common/mail/dev-mail.service";
 import { TenantContext } from "../../common/tenant/tenant-context";
@@ -23,7 +24,7 @@ import type { SignupDto } from "./dto/signup.dto";
 import { randomUUID } from "node:crypto";
 
 import { normalizeEmail, normalizeSlug, slugFromName } from "./slug";
-import { TokenService } from "./token.service";
+import { TokenService, type OpaqueToken } from "./token.service";
 
 export interface RequestMeta {
   ip?: string;
@@ -106,19 +107,32 @@ export class AuthService {
   ) {}
 
   async signup(dto: SignupDto, meta: RequestMeta): Promise<SessionResponse> {
+    const tenantId = randomUUID();
+    const refresh = this.tokens.createRefreshToken(tenantId);
+    const { user, tenant, features } = await this.createPharmacy(dto, meta, tenantId, { refresh });
+    return this.session(user, tenant, refresh.token, features);
+  }
+
+  async provisionPharmacy(dto: SignupDto, meta: RequestMeta, operator: string) {
+    const { tenant, user } = await this.createPharmacy(dto, meta, randomUUID(), { operator });
+    return { tenant, ownerEmail: user.email };
+  }
+
+  private async createPharmacy(
+    dto: SignupDto,
+    meta: RequestMeta,
+    tenantId: string,
+    source: { refresh: OpaqueToken } | { operator: string },
+  ): Promise<{ user: PublicUser; tenant: PublicTenant; features: FeatureMap }> {
     const email = normalizeEmail(dto.email);
     const passwordHash = hashPassword(dto.password);
     const requestedSlug = dto.slug;
     const slug = requestedSlug ?? (await this.freeSlug(slugFromName(dto.businessName)));
 
-    const tenantId = randomUUID();
     const userId = randomUUID();
-    const refresh = this.tokens.createRefreshToken(tenantId);
-
-    let created: { user: PublicUser; tenant: PublicTenant; features: FeatureMap };
 
     try {
-      created = await this.prisma.transaction(async (tx) => {
+      return await this.prisma.transaction(async (tx) => {
         // Signup is the one flow that creates the tenant, so the RLS context is
         // the new tenant id itself.
         await this.prisma.setTenant(tx, tenantId);
@@ -157,24 +171,32 @@ export class AuthService {
         await tx.userBranchAccess.create({ data: { tenantId, userId, branchId: branch.id } });
         await this.features.sync(tx, tenantId, tenant.businessType);
 
-        await tx.refreshToken.create({
-          data: {
-            tenantId,
-            userId,
-            tokenHash: refresh.hash,
-            expiresAt: refresh.expiresAt,
-            ip: meta.ip ?? null,
-            userAgent: meta.userAgent ?? null,
-          },
-        });
+        if ("refresh" in source)
+          await tx.refreshToken.create({
+            data: {
+              tenantId,
+              userId,
+              tokenHash: source.refresh.hash,
+              expiresAt: source.refresh.expiresAt,
+              ip: meta.ip ?? null,
+              userAgent: meta.userAgent ?? null,
+            },
+          });
 
         await this.audit.record(tx, {
           tenantId,
-          actorUserId: userId,
-          action: "TENANT_SIGNED_UP",
-          entityType: "tenant",
+          actorUserId: "operator" in source ? undefined : userId,
+          action: "operator" in source ? "platform.create_pharmacy" : "TENANT_SIGNED_UP",
+          entityType: "operator" in source ? "Platform" : "tenant",
           entityId: tenantId,
-          after: { name: tenant.name, slug: tenant.slug, ownerEmail: email },
+          after: {
+            name: tenant.name,
+            slug: tenant.slug,
+            ownerEmail: email,
+            ...("operator" in source
+              ? { operator: source.operator, reason: "New pharmacy onboarded" }
+              : {}),
+          },
           ip: meta.ip,
         });
 
@@ -190,8 +212,6 @@ export class AuthService {
       }
       throw error;
     }
-
-    return this.session(created.user, created.tenant, refresh.token, created.features);
   }
 
   async login(dto: LoginDto, meta: RequestMeta): Promise<SessionResponse> {
@@ -226,6 +246,7 @@ export class AuthService {
         return null;
       }
 
+      await assertActive(tx, tenantId);
       if (user.status === UserStatus.SUSPENDED) {
         throw new ForbiddenException("This account is suspended");
       }
@@ -287,6 +308,7 @@ export class AuthService {
     }
 
     const rotated = await this.prisma.withTenant(parsed.tenantId, async (tx) => {
+      await assertActive(tx, parsed.tenantId);
       const stored = await tx.refreshToken.findUnique({ where: { tokenHash: parsed.hash } });
       if (!stored || stored.revokedAt || stored.expiresAt.getTime() <= Date.now()) {
         return null;
@@ -518,6 +540,7 @@ export class AuthService {
     const passwordHash = hashPassword(dto.password);
 
     const accepted = await this.prisma.withTenant(parsed.tenantId, async (tx) => {
+      await assertActive(tx, parsed.tenantId);
       const invite = await tx.userInvite.findUnique({ where: { tokenHash: parsed.hash } });
       if (!invite || invite.acceptedAt || invite.expiresAt.getTime() <= Date.now()) {
         return null;

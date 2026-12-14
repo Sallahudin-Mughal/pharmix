@@ -1,44 +1,58 @@
-import { SearchIcon } from "./icons";
-import { cn } from "@/lib/cn";
+"use client";
 
-export interface SearchFieldProps {
-  placeholder?: string;
-  hint?: string;
-  className?: string;
-  defaultValue?: string;
+import { useEffect, useState, type ComponentPropsWithRef } from "react";
+import { cn } from "@/lib/cn";
+import { SearchIcon } from "./icons";
+
+export const SEARCH_DELAY_MS = 250;
+
+export function useLocalSearch() {
+  const [query, setQuery] = useState("");
+  const [term, setTerm] = useState("");
+  useEffect(() => {
+    if (!query.trim()) return;
+    const timer = setTimeout(() => setTerm(query.trim().toLowerCase()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  function search(value: string) {
+    setQuery(value);
+    if (!value.trim()) setTerm("");
+  }
+
+  return { query, search, term };
 }
 
-/**
- * 44 px, ivory fill, 1 px warm border, cobalt focus ring.
- * Uncontrolled on purpose: the study page does not need state.
- */
+export interface SearchFieldProps extends Omit<ComponentPropsWithRef<"input">, "type" | "size"> {
+  label?: string;
+  hint?: string;
+}
+
 export function SearchField({
-  placeholder = "Search something…",
+  label,
+  placeholder = label ?? "Search…",
   hint,
   className,
-  defaultValue,
+  ...input
 }: SearchFieldProps) {
   return (
-    <label
-      className={cn(
-        "group relative flex h-11 items-center gap-2.5 rounded-md border border-ivory-400 bg-ivory-50 pl-3.5 pr-3",
-        "transition duration-fast ease-soft focus-within:border-cobalt-300 focus-within:ring-2 focus-within:ring-cobalt-200",
-        className,
+    <label className={cn("block min-w-0", className)}>
+      {label && (
+        <span className="mb-1.5 block text-small font-semibold text-charcoal-800">{label}</span>
       )}
-    >
-      <SearchIcon className="size-[18px] shrink-0 text-charcoal-400 group-focus-within:text-cobalt-500" />
-      <input
-        type="search"
-        defaultValue={defaultValue}
-        placeholder={placeholder}
-        className="h-full w-full bg-transparent text-body text-charcoal-800 placeholder:text-charcoal-400 focus:outline-none"
-      />
-      {hint ? (
-        <kbd className="hidden shrink-0 rounded-xs border border-ivory-400 bg-white px-1.5 py-0.5 font-sans text-[11px] font-semibold text-charcoal-500 sm:block">
-          {hint}
-        </kbd>
-      ) : null}
-      <span className="sr-only">{placeholder}</span>
+      <span className="search-pill">
+        <input
+          {...input}
+          type="search"
+          aria-label={input["aria-label"] ?? label ?? placeholder}
+          placeholder={placeholder}
+          className="h-full min-w-0 flex-1 bg-transparent text-sm font-medium text-charcoal-900 placeholder:text-[#667085] focus:outline-none"
+        />
+        {hint && <kbd className="hidden text-xs text-charcoal-600 sm:block">{hint}</kbd>}
+        <span className="search-lens" aria-hidden="true">
+          <SearchIcon className="size-5" />
+        </span>
+      </span>
     </label>
   );
 }

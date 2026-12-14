@@ -171,7 +171,12 @@ describe("Phase 3 branches, roles and numbering", () => {
       .send({ slug: owner.slug, email: cashier.email, password: cashier.password })
       .expect(200);
 
-    expect(session.body.permissions).toEqual(["branch.view", "sale.create", "stock.view"]);
+    expect(session.body.permissions).toEqual([
+      "branch.view",
+      "customer.view",
+      "sale.create",
+      "stock.view",
+    ]);
     expect(session.body.permissions).not.toContain("member.view");
     expect(session.body.permissions).not.toContain("settings.view");
     expect(session.body.permissions).not.toContain("document.sequence.manage");

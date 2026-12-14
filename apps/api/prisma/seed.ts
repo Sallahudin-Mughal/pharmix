@@ -6,8 +6,8 @@ import { PERMISSIONS, ROLE_PERMISSIONS } from "../src/common/auth/permission-cat
 import { defaultFeatureFlags, FEATURE_KEYS } from "../src/common/features/feature-catalog";
 
 /**
- * Development seed: one demo pharmacy with two branches, an owner, a manager
- * and a cashier.
+ * Seed the permission catalogue in all environments. Development and test
+ * environments also get a demo pharmacy.
  *
  * Idempotent — re-running updates the demo records instead of duplicating them,
  * so `pnpm db:seed` is safe at any time. Runs with the tenant context set,
@@ -59,6 +59,11 @@ async function main() {
     ),
     skipDuplicates: true,
   });
+
+  if (process.env.NODE_ENV === "production") {
+    await prisma.$disconnect();
+    return;
+  }
 
   const existing = await prisma.tenantDirectory.findUnique({
     where: { slug: DEMO_TENANT.slug },

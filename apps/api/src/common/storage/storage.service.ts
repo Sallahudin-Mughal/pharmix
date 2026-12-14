@@ -9,6 +9,8 @@ export interface StoredFile {
 }
 
 export interface SaveFileInput {
+  /** Server-issued IDs only. They link the private file to its protected database row. */
+  prescription?: { tenantId: string; id: string };
   buffer: Buffer;
   originalName: string;
   /** Client-supplied type — only used as a hint, never trusted. */

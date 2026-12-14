@@ -94,7 +94,7 @@ module.exports = {
         micro: ["0.6875rem", { lineHeight: "1.4", letterSpacing: "0.09em" }],
       },
       backgroundImage: {
-        "cobalt-glow": "linear-gradient(135deg, #1c74f4 0%, #0c5cec 55%, #044ccc 100%)",
+        "cobalt-glow": "linear-gradient(135deg, var(--cobalt-500), var(--cobalt-600))",
         "ivory-sheen": "linear-gradient(180deg, #fdfcf6 0%, #faf9f0 55%, #f5f4e9 100%)",
       },
       transitionTimingFunction: {

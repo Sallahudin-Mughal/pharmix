@@ -14,7 +14,7 @@ export default function SignupPage() {
     <AuthShell
       eyebrow="Start a pharmacy"
       title="Create your pharmacy"
-      lead="One account for the business, one owner login. Your stock, sales and staff will live behind this pharmacy code."
+      lead="Set up your owner account first. You can add branches and import stock after signup."
       footer={
         <>
           <span className="text-charcoal-600">Already have an account? </span>

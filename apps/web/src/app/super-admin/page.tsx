@@ -1,0 +1,517 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { SEARCH_DELAY_MS, SearchField } from "@/components/ui/search-field";
+import { BrandLink } from "@/components/brand";
+import { Button } from "@/components/ui/button";
+import { Field, RequiredMark } from "@/components/ui/field";
+import { PlusIcon } from "@/components/ui/icons";
+import { ApiError, messageOf, request } from "@/lib/api";
+import { success } from "@/lib/notifications";
+import { Panel } from "@/features/customer/panel";
+
+type Pharmacy = {
+  id: string;
+  name: string;
+  slug: string;
+  businessType: string;
+  createdAt: string;
+  suspended: boolean;
+  _count: { branches: number; users: number; saleRows: number };
+};
+type Directory = { total: number; rows: Pharmacy[] };
+type CreatedPharmacy = { tenant: Pick<Pharmacy, "id" | "name" | "slug">; ownerEmail: string };
+type Support = {
+  name: string;
+  branches: {
+    code: string;
+    name: string;
+    isActive: boolean;
+    _count: { saleRows: number; stockBatchRows: number };
+  }[];
+  audit: { action: string; createdAt: string; after: { operator: string; reason: string } }[];
+};
+type Selection = { action: "support" | "suspend" | "activate"; row: Pharmacy };
+const field = "mt-2 w-full rounded-md border border-line-soft bg-white px-4 py-3";
+function call<T>(token: string, body: object) {
+  return request<T>("/platform", {
+    body,
+    headers: { Authorization: "Bearer " + token },
+    retryOn401: false,
+  });
+}
+export default function PlatformPage() {
+  const [token, session] = useState("");
+  const [directory, show] = useState<Directory>();
+  const [selection, select] = useState<Selection>();
+  const [support, view] = useState<Support>();
+  const [error, fail] = useState("");
+  const [busy, wait] = useState(false);
+  const [page, move] = useState(0);
+  const [search, query] = useState("");
+  const searchForm = useRef<HTMLFormElement>(null);
+  const [pendingSearch, setPendingSearch] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [created, setCreated] = useState<CreatedPharmacy>();
+  useEffect(() => {
+    if (!token || adding || busy || pendingSearch === undefined || pendingSearch === search) return;
+    const timer = setTimeout(
+      () => searchForm.current?.requestSubmit(),
+      pendingSearch ? SEARCH_DELAY_MS : 0,
+    );
+    return () => clearTimeout(timer);
+  }, [adding, busy, pendingSearch, search, token]);
+  function clear() {
+    session("");
+    show(undefined);
+    select(undefined);
+    view(undefined);
+    query("");
+    setPendingSearch(undefined);
+    setAdding(false);
+    setCreated(undefined);
+    move(0);
+  }
+  useEffect(() => {
+    if (!token) return;
+    const timer = setTimeout(() => {
+      clear();
+      fail("Session expired. Sign in again.");
+    }, 900000);
+    return () => clearTimeout(timer);
+  }, [token]);
+  async function run(task: () => Promise<void>) {
+    fail("");
+    wait(true);
+    try {
+      await task();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) clear();
+      fail(messageOf(e, "Platform unavailable"));
+    } finally {
+      wait(false);
+    }
+  }
+  async function list(key: string, index: number, term: string) {
+    const data = await call<Directory>(key, { action: "list", page: index, search: term });
+    show(data);
+    move(index);
+    query(term);
+    select(undefined);
+    view(undefined);
+  }
+  return (
+    <main
+      id="main"
+      className={
+        "platform min-h-screen px-4 py-10 text-charcoal-900 " + (!token ? "entry-ground" : "")
+      }
+    >
+      <div className={"mx-auto space-y-5 " + (token ? "max-w-7xl" : "max-w-md pt-12")}>
+        <BrandLink />
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="eyebrow">Platform administration</p>
+            <h1 className="text-h1 font-extrabold">
+              {token ? "Pharmacies" : "Super admin sign in"}
+            </h1>
+          </div>
+          {token && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={busy}
+                leadingIcon={<PlusIcon />}
+                onClick={() => {
+                  fail("");
+                  setAdding(true);
+                }}
+              >
+                Add Pharmacy
+              </Button>
+              <Button
+                disabled={busy}
+                variant="mist"
+                onClick={() =>
+                  void run(async () => {
+                    try {
+                      await call(token, { action: "logout" });
+                    } finally {
+                      clear();
+                    }
+                  })
+                }
+              >
+                Sign out
+              </Button>
+            </div>
+          )}
+        </header>
+        {error && !adding && (
+          <p role="alert" className="rounded-xl bg-white p-4 text-danger-500">
+            {error}
+          </p>
+        )}
+        {!token ? (
+          <form
+            className="surface space-y-5 p-7"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const body = Object.fromEntries(new FormData(e.currentTarget));
+              void run(async () => {
+                const result = await request<{ token: string }>("/platform/login", {
+                  body,
+                  retryOn401: false,
+                });
+                session(result.token);
+                await list(result.token, 0, "");
+              });
+            }}
+          >
+            <label className="block space-y-2 text-sm font-semibold">
+              Platform email *
+              <input className={field} type="email" name="email" autoComplete="username" required />
+            </label>
+            <label className="block">
+              Password *
+              <input
+                className={field}
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            <Button className="w-full" type="submit" disabled={busy}>
+              Sign in
+            </Button>
+            <p className="text-sm text-charcoal-600">
+              Restricted to platform administrators. Pharmacy owners can review access in Setup
+              &amp; access.
+            </p>
+          </form>
+        ) : (
+          <>
+            {created && (
+              <section className="surface space-y-1 p-4" role="status">
+                <h2 className="font-bold">{created.tenant.name} created</h2>
+                <p className="text-small">
+                  Pharmacy code <strong>{created.tenant.slug}</strong> · Owner{" "}
+                  <strong>{created.ownerEmail}</strong>
+                </p>
+                <p className="text-small">
+                  The owner can{" "}
+                  <Link className="font-semibold text-cobalt-700 underline" href="/login">
+                    sign in
+                  </Link>{" "}
+                  and complete <strong>Setup &amp; access</strong>.
+                </p>
+              </section>
+            )}
+            {adding && (
+              <Panel
+                title="Add Pharmacy"
+                busy={busy}
+                close={() => {
+                  fail("");
+                  setAdding(false);
+                }}
+              >
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const body = Object.fromEntries(new FormData(event.currentTarget));
+                    void run(async () => {
+                      const result = await request<CreatedPharmacy>("/platform/pharmacies", {
+                        body,
+                        headers: { Authorization: "Bearer " + token },
+                        retryOn401: false,
+                      });
+                      setCreated(result);
+                      setAdding(false);
+                      searchForm.current?.reset();
+                      setPendingSearch(undefined);
+                      success("Pharmacy created");
+                      await list(token, 0, "");
+                    });
+                  }}
+                >
+                  <fieldset disabled={busy} className="grid min-w-0 gap-4 sm:grid-cols-2">
+                    <Field
+                      required
+                      label="Pharmacy name"
+                      name="businessName"
+                      minLength={2}
+                      maxLength={160}
+                    />
+                    <Field
+                      required
+                      label="Pharmacy code"
+                      name="slug"
+                      minLength={3}
+                      maxLength={32}
+                      pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                      hint="The owner uses this code to sign in."
+                    />
+                    <label className="block text-small font-semibold">
+                      Business type <RequiredMark />
+                      <select className={field} name="businessType" defaultValue="RETAIL" required>
+                        <option value="RETAIL">Retail</option>
+                        <option value="WHOLESALE">Wholesale</option>
+                        <option value="BOTH">Retail and wholesale</option>
+                      </select>
+                    </label>
+                    <Field
+                      required
+                      label="Owner name"
+                      name="fullName"
+                      minLength={2}
+                      maxLength={160}
+                    />
+                    <Field
+                      required
+                      label="Owner email"
+                      name="email"
+                      type="email"
+                      autoComplete="off"
+                      maxLength={254}
+                    />
+                    <Field
+                      required
+                      label="Initial owner password"
+                      name="password"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      maxLength={128}
+                    />
+                  </fieldset>
+                  {error && (
+                    <p role="alert" className="text-small font-medium text-danger-500">
+                      {error}
+                    </p>
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      variant="mist"
+                      disabled={busy}
+                      onClick={() => {
+                        fail("");
+                        setAdding(false);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={busy}>
+                      {busy ? "Creating pharmacy…" : "Create pharmacy"}
+                    </Button>
+                  </div>
+                </form>
+              </Panel>
+            )}
+            {selection && (
+              <form
+                key={selection.row.id + selection.action}
+                className="surface space-y-3 p-6"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const reason = new FormData(e.currentTarget).get("reason");
+                  void run(async () => {
+                    const result = await call<Support>(token, {
+                      tenantId: selection.row.id,
+                      action: selection.action,
+                      reason,
+                    });
+                    if (selection.action === "support") {
+                      view(result);
+                      select(undefined);
+                    } else {
+                      success("Pharmacy status updated");
+                      select(undefined);
+                      show(undefined);
+                      await list(token, page, search);
+                    }
+                  });
+                }}
+              >
+                <h2 className="font-bold capitalize">
+                  {selection.action} · {selection.row.name}
+                </h2>
+                <p>
+                  {selection.action === "suspend"
+                    ? "Everyone in this pharmacy will lose access, including signed-in users."
+                    : selection.action === "support"
+                      ? "View branch usage and access history in read-only mode."
+                      : "Restore access for this pharmacy."}
+                </p>
+                <input
+                  name="reason"
+                  required
+                  minLength={5}
+                  maxLength={200}
+                  className={field}
+                  placeholder="Reason visible to the owner *"
+                />
+                <div className="flex gap-2">
+                  <Button type="submit" disabled={busy}>
+                    Confirm {selection.action}
+                  </Button>
+                  <Button variant="mist" onClick={() => select(undefined)} disabled={busy}>
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            )}
+            {support && (
+              <section className="surface space-y-3 p-6">
+                <h2 className="text-h3 font-bold">{support.name} · Read-only support</h2>
+                {support.branches.map((b) => (
+                  <p key={b.code}>
+                    {b.code} · {b.name} · {b.isActive ? "Active" : "Inactive"} ·{" "}
+                    {b._count.stockBatchRows} batches · {b._count.saleRows} sales
+                  </p>
+                ))}
+                <h3 className="font-semibold">Recent platform activity</h3>
+                {support.audit.map((a, i) => (
+                  <p
+                    className="break-words border-t border-line-soft py-2 text-small text-charcoal-600"
+                    key={i}
+                  >
+                    {new Date(a.createdAt).toLocaleString()} · {a.action} · {a.after.operator} ·{" "}
+                    {a.after.reason}
+                  </p>
+                ))}
+                <Button variant="mist" onClick={() => view(undefined)}>
+                  Close support
+                </Button>
+              </section>
+            )}
+            <section className="surface space-y-5 p-4 sm:p-6">
+              <form
+                ref={searchForm}
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (busy) return;
+                  setPendingSearch(undefined);
+                  const term = String(new FormData(e.currentTarget).get("search"));
+                  void run(() => list(token, 0, term));
+                }}
+              >
+                <SearchField
+                  name="search"
+                  onChange={(event) => setPendingSearch(event.target.value)}
+                  className="min-w-0 flex-[1_1_220px] sm:max-w-lg"
+                  placeholder="Search pharmacy name or code"
+                  maxLength={64}
+                />
+                <Button type="submit" disabled={busy}>
+                  Search
+                </Button>
+              </form>
+              {directory && (
+                <>
+                  <div className="overflow-x-auto rounded-lg border border-line-soft">
+                    <table
+                      aria-label="Pharmacies"
+                      className="w-full whitespace-nowrap text-left text-sm"
+                    >
+                      <thead className="bg-cobalt-50 text-cobalt-700">
+                        <tr>
+                          {[
+                            "Pharmacy",
+                            "Joined",
+                            "Status",
+                            "Branches",
+                            "Users",
+                            "Sales",
+                            "Actions",
+                          ].map((h) => (
+                            <th key={h} className="p-3">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {!directory.rows.length && (
+                          <tr>
+                            <td colSpan={7} className="py-12 text-center text-charcoal-600">
+                              {search
+                                ? "No pharmacies match your search."
+                                : "No pharmacies registered yet."}
+                            </td>
+                          </tr>
+                        )}
+                        {directory.rows.map((row) => (
+                          <tr key={row.id} className="border-b border-line-soft">
+                            <td className="p-3">
+                              <strong>{row.name}</strong>
+                              <p>
+                                {row.slug} · {row.businessType}
+                              </p>
+                            </td>
+                            <td className="p-3">{new Date(row.createdAt).toLocaleDateString()}</td>
+                            <td className={row.suspended ? "text-danger-500" : "text-success-500"}>
+                              {row.suspended ? "Suspended" : "Active"}
+                            </td>
+                            {[row._count.branches, row._count.users, row._count.saleRows].map(
+                              (v, i) => (
+                                <td className="p-3" key={i}>
+                                  {v}
+                                </td>
+                              ),
+                            )}
+                            <td className="p-3 space-x-2">
+                              {(["support", row.suspended ? "activate" : "suspend"] as const).map(
+                                (action) => (
+                                  <Button
+                                    key={action}
+                                    variant="mist"
+                                    size="sm"
+                                    className="capitalize"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      view(undefined);
+                                      select({ action, row });
+                                      window.scrollTo(0, 0);
+                                    }}
+                                  >
+                                    {action}
+                                  </Button>
+                                ),
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <footer className="flex flex-wrap items-center gap-3 text-sm">
+                    <span className="mr-auto text-charcoal-600">
+                      {directory.total} {directory.total === 1 ? "pharmacy" : "pharmacies"} · Page{" "}
+                      {page + 1}
+                    </span>
+                    <Button
+                      variant="mist"
+                      disabled={!page || busy}
+                      onClick={() => void run(() => list(token, page - 1, search))}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      disabled={busy || (page + 1) * 20 >= directory.total}
+                      onClick={() => void run(() => list(token, page + 1, search))}
+                    >
+                      Next
+                    </Button>
+                  </footer>
+                </>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}

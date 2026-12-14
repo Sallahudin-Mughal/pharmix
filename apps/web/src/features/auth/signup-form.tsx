@@ -72,7 +72,7 @@ export function SignupForm() {
     setBusy(true);
     try {
       await authApi.signup({ businessName, slug, fullName, email, password });
-      router.replace("/app");
+      router.replace("/app/onboarding");
     } catch (caught) {
       if (caught instanceof ApiError) {
         setError(caught.message);

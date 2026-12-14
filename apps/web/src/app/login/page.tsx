@@ -14,7 +14,7 @@ export default function LoginPage() {
     <AuthShell
       eyebrow="Welcome back"
       title="Sign in to Pharmix"
-      lead="Your pharmacy code keeps each business separate — even though every pharmacy shares one database."
+      lead="Enter your pharmacy code and the email you use at work."
       footer={
         <>
           <span className="text-charcoal-600">New pharmacy? </span>

@@ -16,6 +16,10 @@ export interface PermissionDefinition {
 }
 
 export const PERMISSIONS: PermissionDefinition[] = [
+  { code: "purchase.manage", module: "purchase", description: "Manage suppliers and purchasing" },
+  { code: "catalog.view", module: "catalog", description: "Search medicines" },
+  { code: "catalog.manage", module: "catalog", description: "Manage and import medicines" },
+  { code: "tax.manage", module: "catalog", description: "Maintain tax categories and rules" },
   { code: "branch.view", module: "branches", description: "See branches and the branch switcher" },
   {
     code: "branch.manage",
@@ -39,12 +43,25 @@ export const PERMISSIONS: PermissionDefinition[] = [
   },
   { code: "sale.create", module: "sales", description: "Create a sale" },
   {
+    code: "customer.view",
+    module: "sales",
+    description: "See customers, licences and credit balances",
+  },
+  { code: "pricing.manage", module: "sales", description: "Manage wholesale pricing and schemes" },
+  { code: "customer.manage", module: "sales", description: "Manage customer credit terms" },
+  { code: "credit.override", module: "sales", description: "Approve sales above the credit limit" },
+  {
     code: "sale.discount.above_10",
     module: "sales",
     description: "Give a discount larger than 10%",
   },
   { code: "stock.view", module: "inventory", description: "See stock levels" },
   { code: "stock.adjust", module: "inventory", description: "Adjust stock" },
+  {
+    code: "stock.approve",
+    module: "inventory",
+    description: "Review stock adjustments and exceptions",
+  },
   { code: "report.view", module: "reports", description: "See reports and dashboard totals" },
 ];
 
@@ -58,18 +75,21 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
   OWNER: ALL,
   MANAGER: ALL,
   PHARMACIST: [
+    "catalog.view",
+    "catalog.manage",
     "branch.view",
     "member.view",
     "settings.view",
     "document.sequence.view",
     "sale.create",
+    "customer.view",
     "sale.discount.above_10",
     "stock.view",
     "stock.adjust",
     "report.view",
   ],
-  CASHIER: ["branch.view", "sale.create", "stock.view"],
-  SALESMAN: ["branch.view", "sale.create", "stock.view"],
+  CASHIER: ["branch.view", "sale.create", "customer.view", "stock.view"],
+  SALESMAN: ["branch.view", "sale.create", "customer.view", "stock.view"],
   DELIVERY: ["branch.view", "stock.view"],
   SUPER_ADMIN: ALL,
 };

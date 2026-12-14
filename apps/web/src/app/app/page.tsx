@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 
-import { Overview } from "@/features/app/overview";
+import { Dashboard } from "@/features/app/dashboard";
 
 export const metadata: Metadata = {
-  title: "Overview",
+  title: "Dashboard",
   description: "Your pharmacy workspace on Pharmix.",
 };
 
 export default function WorkspacePage() {
-  return <Overview />;
+  return <Dashboard />;
 }

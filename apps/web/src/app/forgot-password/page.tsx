@@ -13,7 +13,7 @@ export default function ForgotPasswordPage() {
     <AuthShell
       eyebrow="Account recovery"
       title="Reset your password"
-      lead="Tell us the pharmacy code and email on the account. We reply the same way whether or not the account exists."
+      lead="Enter the pharmacy code and email you use to sign in."
     >
       <ForgotPasswordForm />
     </AuthShell>

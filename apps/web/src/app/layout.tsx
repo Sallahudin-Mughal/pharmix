@@ -11,12 +11,13 @@ export const metadata: Metadata = {
     template: "%s · Pharmix",
   },
   description:
-    "Retail and wholesale pharmacy management for Pakistani pharmacies. Inventory, POS and accounts on one calm ivory-and-cobalt surface.",
+    "Manage pharmacy sales, inventory and supplier accounts across branches in Pakistan.",
+  other: { "page-type": "software", "site-kind": "software" },
   applicationName: "Pharmix",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#F5F4E9",
+  themeColor: "#F5F7FB",
   colorScheme: "light",
   width: "device-width",
   initialScale: 1,
@@ -24,7 +25,22 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-scroll-behavior="smooth">
+    <html
+      lang="en"
+      suppressHydrationWarning
+      data-type="software"
+      data-radius="soft"
+      data-ground="sky"
+      data-scroll-behavior="smooth"
+    >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "if(location.pathname==='/'){document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)}",
+          }}
+        />
+      </head>
       <body className="min-h-dvh bg-ivory-100 text-charcoal-800 antialiased">{children}</body>
     </html>
   );

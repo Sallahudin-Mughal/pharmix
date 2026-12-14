@@ -4,34 +4,34 @@
  * Add new values here first, then map them in tailwind-preset.cjs.
  */
 :root {
-  /* Surfaces — ivory paper */
-  --ivory-50: #fdfcf6;
-  --ivory-100: #faf9f0;
-  --ivory-200: #f5f4e9;
-  --ivory-300: #efeede;
-  --ivory-400: #e6e4d2;
-  --ivory-500: #d9d6c1;
+  /* Surfaces — workspace neutrals */
+  --ivory-50: #ffffff;
+  --ivory-100: #f5f7fb;
+  --ivory-200: #edf1f7;
+  --ivory-300: #e3e9f1;
+  --ivory-400: #d6deeb;
+  --ivory-500: #c3cedf;
 
   /* Ink — charcoal */
-  --charcoal-950: #14181c;
-  --charcoal-900: #1e252b;
-  --charcoal-800: #2d3741;
-  --charcoal-700: #3f4a54;
-  --charcoal-600: #5a646d;
-  --charcoal-500: #7a828a;
-  --charcoal-400: #9aa1a7;
+  --charcoal-950: #10182b;
+  --charcoal-900: #15213a;
+  --charcoal-800: #283650;
+  --charcoal-700: #42516a;
+  --charcoal-600: #56667e;
+  --charcoal-500: #64738b;
+  --charcoal-400: #8391a6;
 
   /* Accent — cobalt */
-  --cobalt-50: #eef4ff;
-  --cobalt-100: #dce8ff;
-  --cobalt-200: #bfd6ff;
-  --cobalt-300: #93b8ff;
-  --cobalt-400: #5b92fb;
-  --cobalt-500: #0c5cec;
-  --cobalt-600: #084bd0;
-  --cobalt-700: #063cab;
-  --cobalt-800: #052f86;
-  --cobalt-900: #04255f;
+  --cobalt-50: #f0f2ff;
+  --cobalt-100: #e2e6ff;
+  --cobalt-200: #c6cdff;
+  --cobalt-300: #a4afff;
+  --cobalt-400: #7889fc;
+  --cobalt-500: #5065f6;
+  --cobalt-600: #4053dc;
+  --cobalt-700: #3345b8;
+  --cobalt-800: #293990;
+  --cobalt-900: #1d2a65;
 
   /* Support — mist blue */
   --mist-50: #f4f7fc;
@@ -41,16 +41,19 @@
   --mist-400: #9fb2d4;
 
   /* Semantic — soft, desaturated */
-  --success-50: #e8f5ef;
-  --success-500: #1f8a63;
-  --warning-50: #fbf2e2;
-  --warning-500: #b97a1e;
-  --danger-50: #fbeceb;
-  --danger-500: #bf4a4a;
+  --success-50: #e4f8eb;
+  --success-accent: #28b95e;
+  --success-500: #116b36;
+  --warning-50: #fff7d2;
+  --warning-accent: #ffdb45;
+  --warning-500: #805900;
+  --danger-50: #ffebef;
+  --danger-accent: #f04b69;
+  --danger-500: #b42544;
 
   /* Lines & text roles */
-  --line-soft: #e6e4d6;
-  --line-strong: #d5d2c1;
+  --line-soft: #e1e7f0;
+  --line-strong: #cbd5e3;
   --text-strong: var(--charcoal-900);
   --text-default: var(--charcoal-800);
   --text-muted: var(--charcoal-600);
@@ -58,21 +61,21 @@
   --text-on-accent: #ffffff;
 
   /* Radii */
-  --radius-xs: 8px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-xl: 24px;
-  --radius-2xl: 28px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 13px;
+  --radius-xl: 17px;
+  --radius-2xl: 22px;
   --radius-pill: 999px;
 
-  /* Elevation — warm, low contrast */
+  /* Elevation — low contrast */
   --shadow-xs: 0 1px 2px rgba(45, 55, 65, 0.06);
-  --shadow-sm: 0 2px 6px rgba(45, 55, 65, 0.06), 0 1px 2px rgba(45, 55, 65, 0.04);
+  --shadow-sm: 0 2px 3px rgb(28 47 83 / 3%), 0 6px 20px -12px rgb(28 47 83 / 12%);
   --shadow-md: 0 10px 24px -12px rgba(45, 55, 65, 0.22), 0 2px 6px rgba(45, 55, 65, 0.05);
   --shadow-lg: 0 24px 48px -20px rgba(45, 55, 65, 0.28), 0 4px 10px rgba(45, 55, 65, 0.05);
   --shadow-inner-soft: inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  --shadow-cobalt: 0 10px 24px -10px rgba(12, 92, 236, 0.45);
+  --shadow-cobalt: inset 0 1px 0 #ffffff38, 0 3px 8px -3px #4053dc66;
 
   /* Motion */
   --ease-soft: cubic-bezier(0.22, 0.61, 0.36, 1);

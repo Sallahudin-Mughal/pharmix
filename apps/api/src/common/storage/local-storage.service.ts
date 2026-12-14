@@ -43,7 +43,12 @@ export class LocalStorageService extends StorageService {
     this.maxBytes = options.maxBytes;
   }
 
-  async save({ buffer, originalName, declaredMimeType }: SaveFileInput): Promise<StoredFile> {
+  async save({
+    buffer,
+    originalName,
+    declaredMimeType,
+    prescription,
+  }: SaveFileInput): Promise<StoredFile> {
     if (buffer.length === 0) {
       throw new FileRejectedError("File is empty", "EMPTY");
     }
@@ -63,14 +68,22 @@ export class LocalStorageService extends StorageService {
     }
 
     const now = new Date();
-    const key = [
-      String(now.getUTCFullYear()),
-      String(now.getUTCMonth() + 1).padStart(2, "0"),
-      `${randomUUID()}.${signature.ext}`,
-    ].join("/");
+    if (
+      prescription &&
+      (!/^[a-f0-9-]{36}$/i.test(prescription.tenantId) || !/^[a-f0-9-]{36}$/i.test(prescription.id))
+    ) {
+      throw new FileRejectedError("Invalid prescription key", "INVALID_KEY");
+    }
+    const key = prescription
+      ? `prescriptions/${prescription.tenantId}/${prescription.id}.${signature.ext}`
+      : [
+          String(now.getUTCFullYear()),
+          String(now.getUTCMonth() + 1).padStart(2, "0"),
+          `${randomUUID()}.${signature.ext}`,
+        ].join("/");
 
     const absolute = this.absolutePath(key);
-    await mkdir(dirname(absolute), { recursive: true });
+    await mkdir(dirname(absolute), { recursive: true, mode: 0o700 });
 
     // Write then rename: a crash mid-write never leaves a half file under a
     // valid key.

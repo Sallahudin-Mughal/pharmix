@@ -21,6 +21,52 @@ function Svg({ children, ...props }: IconProps) {
   );
 }
 
+export const LedgerIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M20 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2M18 17v4M9 8h6M9 12h4" />
+  </Svg>
+);
+
+export const PencilIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="m3 21 1-5L16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4" />
+  </Svg>
+);
+
+export const PlusIcon = (props: IconProps) => (
+  <Svg strokeWidth={2} {...props}>
+    <path d="M4 12h16M12 4v16" />
+  </Svg>
+);
+
+export const EyeIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+);
+
+export const LockIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14v2.5" />
+  </Svg>
+);
+
+export const UnlockIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 6.8-1.2M12 14v2.5" />
+  </Svg>
+);
+
+export const ArchiveIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="2" y="3" width="20" height="5" rx="1" />
+    <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4" />
+  </Svg>
+);
+
 export const SearchIcon = (props: IconProps) => (
   <Svg {...props}>
     <circle cx="11" cy="11" r="7" />
@@ -34,23 +80,18 @@ export const HomeIcon = (props: IconProps) => (
   </Svg>
 );
 
-export const CompassIcon = (props: IconProps) => (
-  <Svg {...props}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="m15.5 8.5-2 5-5 2 2-5z" />
-  </Svg>
-);
-
-export const HeartIcon = (props: IconProps) => (
-  <Svg {...props}>
-    <path d="M12 20s-7-4.4-7-9.2A4 4 0 0 1 12 8a4 4 0 0 1 7 2.8C19 15.6 12 20 12 20Z" />
-  </Svg>
-);
-
 export const UserIcon = (props: IconProps) => (
   <Svg {...props}>
     <circle cx="12" cy="8.5" r="3.5" />
     <path d="M5 20c0-3.4 3.1-5.5 7-5.5s7 2.1 7 5.5" />
+  </Svg>
+);
+
+export const UsersIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <circle cx="9" cy="8" r="3" />
+    <path d="M3.5 19c0-3 2.5-4.8 5.5-4.8s5.5 1.8 5.5 4.8" />
+    <path d="M15.5 5.4a3 3 0 0 1 0 5.2M17 14.4c2.1.4 3.5 2 3.5 4.6" />
   </Svg>
 );
 
@@ -61,23 +102,10 @@ export const BellIcon = (props: IconProps) => (
   </Svg>
 );
 
-export const CheckIcon = (props: IconProps) => (
-  <Svg {...props}>
-    <path d="m5 12.5 4.5 4.5L19 7.5" />
-  </Svg>
-);
-
 export const ArrowRightIcon = (props: IconProps) => (
   <Svg {...props}>
     <path d="M5 12h14" />
     <path d="m13 6 6 6-6 6" />
-  </Svg>
-);
-
-export const SparkIcon = (props: IconProps) => (
-  <Svg {...props}>
-    <path d="M12 4v4M12 16v4M4 12h4M16 12h4" />
-    <path d="m7 7 2 2M15 15l2 2M17 7l-2 2M9 15l-2 2" />
   </Svg>
 );
 

@@ -1,4 +1,5 @@
 "use client";
+import { success } from "@/lib/notifications";
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -39,7 +40,6 @@ export function Members() {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [roles, setRoles] = useState<RoleInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -76,7 +76,6 @@ export function Members() {
       </header>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
-      {notice ? <Alert tone="success">{notice}</Alert> : null}
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.25fr_0.75fr]">
         <section className="surface overflow-hidden">
@@ -132,10 +131,10 @@ export function Members() {
                       onChange={async (event) => {
                         const role = event.target.value as UserRole;
                         setError(null);
-                        setNotice(null);
+
                         try {
                           await memberApi.update(member.id, { role });
-                          setNotice(`${member.fullName} is now ${ROLE_LABEL[role]}.`);
+                          success(`${member.fullName} is now ${ROLE_LABEL[role]}.`);
                           await load();
                         } catch (caught) {
                           setError(messageOf(caught, "Could not change the role."));
@@ -196,7 +195,7 @@ export function Members() {
             branches={branches}
             canInviteOwner={isOwner}
             onInvited={async (message) => {
-              setNotice(message);
+              success(message);
               await load();
             }}
             onError={setError}

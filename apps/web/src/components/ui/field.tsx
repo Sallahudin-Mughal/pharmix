@@ -4,6 +4,14 @@ import { useId, type InputHTMLAttributes } from "react";
 
 import { cn } from "@/lib/cn";
 
+export function RequiredMark() {
+  return (
+    <span aria-hidden="true" className="text-danger-500">
+      *
+    </span>
+  );
+}
+
 export interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
   label: string;
   hint?: string;
@@ -19,7 +27,7 @@ export function Field({ label, hint, error, className, ...props }: FieldProps) {
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="block text-small font-semibold text-charcoal-800">
-        {label}
+        {label} {props.required && !props.readOnly && <RequiredMark />}
       </label>
 
       <input

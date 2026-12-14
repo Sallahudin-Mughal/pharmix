@@ -38,9 +38,9 @@ pharmix/
 │   │       └── prisma/             # PrismaService (+ tenant extension in Phase 2)
 │   └── web/                        # Next.js (PWA from Phase 9)
 │       └── src/
-│           ├── app/                # routes: /, /login, /signup, /app, /design
+│           ├── app/                # public, auth, platform and workspace routes
 │           ├── components/ui/      # Soft UI primitives
-│           ├── features/           # auth, app shell, home, design-study
+│           ├── features/           # auth, workspace and landing page
 │           └── lib/                # api client (refresh retry), cn()
 ├── packages/
 │   ├── shared/                     # money.ts, json.ts (DTOs/schemas grow per phase)
@@ -115,24 +115,30 @@ server/port it just prepared; afterwards point `DATABASE_URL` and
 
 ## Commands
 
-| Command                 | What it does                                              |
-| ----------------------- | --------------------------------------------------------- |
-| `pnpm dev`              | Web + API in watch mode                                   |
-| `pnpm build`            | Turborepo build (shared → api + web)                      |
-| `pnpm lint`             | ESLint 9 flat config, all packages                        |
-| `pnpm typecheck`        | `tsc --noEmit` everywhere                                 |
-| `pnpm test`             | Unit tests (money, JSON, hashing, slugs, tokens)          |
-| `pnpm test:integration` | Boots the API against Postgres: tenancy, roles, numbering |
-| `pnpm db:generate`      | Prisma client                                             |
-| `pnpm db:bootstrap`     | Create/start the isolated cluster + migrate + seed + RLS  |
-| `pnpm db:start`         | Start the isolated cluster (port 5433)                    |
-| `pnpm db:stop`          | Stop the isolated cluster                                 |
-| `pnpm db:status`        | Report whether the isolated cluster is running            |
-| `pnpm db:reset`         | Delete `.pgdata/` and recreate the cluster (destructive)  |
-| `pnpm db:deploy`        | Migrations **as pharma_owner**                            |
-| `pnpm db:migrate`       | `prisma migrate dev` as owner (development)               |
-| `pnpm db:rls`           | Applies `prisma/rls/*.sql` + grants to `pharma_app`       |
-| `pnpm db:seed`          | Demo tenant + users (run after `db:rls`)                  |
+| Command                 | What it does                                                  |
+| ----------------------- | ------------------------------------------------------------- |
+| `pnpm dev`              | Web + API in watch mode                                       |
+| `pnpm build`            | Turborepo build (shared → api + web)                          |
+| `pnpm lint`             | ESLint 9 flat config, all packages                            |
+| `pnpm typecheck`        | `tsc --noEmit` everywhere                                     |
+| `pnpm test`             | Unit tests (money, JSON, hashing, slugs, tokens)              |
+| `pnpm test:integration` | Boots the API against Postgres: tenancy, roles, numbering     |
+| `pnpm db:generate`      | Prisma client                                                 |
+| `pnpm db:bootstrap`     | Create/start the isolated cluster + migrate + seed + RLS      |
+| `pnpm db:start`         | Start the isolated cluster (port 5433)                        |
+| `pnpm db:stop`          | Stop the isolated cluster                                     |
+| `pnpm db:status`        | Report whether the isolated cluster is running                |
+| `pnpm db:reset`         | Delete `.pgdata/` and recreate the cluster (destructive)      |
+| `pnpm db:deploy`        | Migrations **as pharma_owner**                                |
+| `pnpm db:migrate`       | `prisma migrate dev` as owner (development)                   |
+| `pnpm db:rls`           | Applies `prisma/rls/*.sql` + grants to `pharma_app`           |
+| `pnpm db:seed`          | Permission catalogue and local demo data (run after `db:rls`) |
+
+For a new production database, run `pnpm db:deploy`, `pnpm db:rls`, and
+`pnpm db:seed` before starting the API. Set `NODE_ENV=production` for seeding
+to install role permissions without creating demo accounts. Set
+`NEXT_PUBLIC_API_URL` to the deployed API URL before building the web app.
+For platform administrator access, follow [Platform setup](./PLATFORM-SETUP.md).
 
 ---
 
@@ -239,7 +245,7 @@ Extracted from `Soft UI Design System_ Ivory Surfaces & Cobalt Accents.jpg`
 - **Ivory** `#F5F4E9` paper surfaces · **Charcoal** `#2D3741` ink ·
   **Cobalt** `#0C5CEC` the single accent · **Mist** `#D7E0F0` support.
 - Plus Jakarta Sans, 14 px control radius, 24 px cards, warm low-contrast shadows.
-- Live reference: **http://localhost:3000/design**
+- The component and token reference is in `DESIGN.md`.
 
 Rule: a new colour/radius/shadow goes into `packages/ui/src/tokens.css` first, then
 `packages/ui/tailwind-preset.cjs`. Components never hardcode a hex.
@@ -256,3 +262,15 @@ Rule: a new colour/radius/shadow goes into `packages/ui/src/tokens.css` first, t
 6. Primary keys are UUIDs.
 7. `$queryRawUnsafe` / `$executeRawUnsafe` are banned by ESLint (one justified exception:
    the committed RLS DDL script).
+
+## Retail operations
+
+Use **POS → Customers** to register a customer and select **Use for sale**. Enter a partial payment or choose **Full credit** and confirm the outstanding amount. Collections apply to the oldest outstanding branch invoices first unless an invoice is selected. **Receipts** searches the signed-in cashier's branch sales. Returns use base units from a single receipt line. A credit note reduces the original invoice balance before recording a refund. Staff must settle refunds using the selected cash, card or wallet method. No payment gateway is connected.
+
+**Shift** opens a till with a float. The first sale, return or collection starts one with zero float if necessary. Count the drawer to close. Each report includes the opening cash, sales, collections, refunds, expected cash and difference.
+
+### Private prescription storage
+
+Enable prescriptions for the pharmacy and upload a JPEG or PNG through **Receipts**. The API re-encodes it as JPEG and strips metadata. Keep both upload and backup directories outside public web roots. The server copies committed images from `UPLOAD_DIR/prescriptions` at startup and every 24 hours to `UPLOAD_BACKUP_DIR/prescriptions`. The development fallback is `UPLOAD_DIR/backup/prescriptions` on the same disk. Mount a separate restricted, encrypted backup volume in production. Back up PostgreSQL alongside the images. To restore, recover both the database and the matching tenant folders with their original names. Verify using an authenticated receipt.
+
+The application keeps originals of the sanitized images and backup copies until an authorized retention review. Before production, agree a retention period and a deletion procedure covering both stores. No automatic purge runs.
