@@ -2,9 +2,22 @@ import type { LoggerService } from "@nestjs/common";
 
 type Level = "debug" | "info" | "warn" | "error";
 
-const SECRET_KEY = /(password|passwd|secret|token|authorization|api[-_]?key|cookie)/i;
+const SECRET_KEY =
+  /(password|passwd|secret|token|authorization|api[-_]?key|cookie|database[-_]?url)/i;
+
+function redactConnectionUrls(value: string): string {
+  return value.replace(/\bpostgres(?:ql)?:\/\/[^\s"'<>]+/gi, "[redacted database URL]");
+}
 
 function redact(value: unknown, depth = 0): unknown {
+  if (typeof value === "string") {
+    return redactConnectionUrls(value);
+  }
+
+  if (value instanceof Error) {
+    return { name: value.name, message: redactConnectionUrls(value.message) };
+  }
+
   if (depth > 4 || value === null || typeof value !== "object") {
     return value;
   }
@@ -57,7 +70,7 @@ export class JsonLogger implements LoggerService {
       ts: new Date().toISOString(),
       level,
       context: this.context ?? (typeof first === "string" ? first : undefined),
-      message: typeof message === "string" ? message : redact(message),
+      message: redact(message),
     };
 
     const extra = optional.filter((item) => typeof item !== "string");
