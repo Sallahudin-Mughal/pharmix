@@ -10,8 +10,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@astryxdesign/cli": "0.7.26",
+    "@astryxdesign/core": "0.7.26",
+    "@astryxdesign/theme-neutral": "0.7.26",
     "@pharmix/shared": "workspace:^",
     "@pharmix/ui": "workspace:*",
+    "@stylexjs/stylex": "^0.19.0",
     "csv-parse": "5.6.0",
     "fflate": "0.7.5",
     "next": "^15.1.6",

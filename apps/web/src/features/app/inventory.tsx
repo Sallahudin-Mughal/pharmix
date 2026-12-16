@@ -26,6 +26,7 @@ type Medicine = {
   strength: string;
   form: string;
   generic: string;
+  formula: string | null;
   unit: string;
   barcode: string | null;
   level: number;
@@ -182,7 +183,11 @@ function Stock({ branch, name }: { branch: string; name: string }) {
   const shown = useMemo(() => {
     if (!data) return [];
     return data.medicines.flatMap((m) => {
-      const match = [title(m), m.generic, m.barcode].join(" ").toLowerCase().includes(term);
+      const match = [title(m), m.generic, m.formula, m.barcode]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(term);
       if (filter === "low" && !m.low) return [];
       const batches = m.batches.filter(
         (b) =>
@@ -311,7 +316,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
           <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_auto]">
             <SearchField
               label="Search stock"
-              placeholder="Medicine, barcode or batch"
+              placeholder="Brand, generic, salt/formula, barcode or batch"
               value={query}
               onChange={(e) => search(e.target.value)}
             />

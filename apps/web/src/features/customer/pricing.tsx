@@ -26,6 +26,7 @@ type Data = {
     id: string;
     brand: string;
     generic: string;
+    formula: string | null;
     strength: string;
     form: string;
     unit: string;
@@ -705,9 +706,10 @@ function RateMedicinePicker({
   const search = useLocalSearch();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const matches = medicines.filter((m) =>
-    ((labels.get(m.id) ?? "") + " " + (m.generic ?? "")).toLowerCase().includes(search.term),
-  );
+  const matches = medicines.filter((m) => {
+    const hay = [labels.get(m.id), m.generic, m.formula].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(search.term);
+  });
 
   function close() {
     setExpanded(false);
@@ -750,7 +752,7 @@ function RateMedicinePicker({
         <div id={id + "-choices"} className="mt-2 space-y-2 rounded-xl border border-line-soft p-2">
           <SearchField
             autoFocus
-            placeholder="Search by name or barcode"
+            placeholder="Search by brand, generic, salt/formula or barcode"
             value={search.query}
             onChange={(event) => search.search(event.target.value)}
             onKeyDown={(event) => {

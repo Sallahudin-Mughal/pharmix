@@ -15,6 +15,8 @@ type Item = { medicineId: string; unit: string; quantity: number };
 type Medicine = {
   id: string;
   brand: string;
+  generic: string;
+  formula: string | null;
   strength: string;
   form: string;
   units: { name: string; factor: number }[];
@@ -170,10 +172,14 @@ function Workspace({ branchId }: { branchId: string }) {
   const medicines = new Map(data?.medicines.map((medicine) => [medicine.id, medicine]));
   const matches =
     data?.medicines
-      .filter(
-        (medicine) =>
-          !selected.has(medicine.id) && medicineName(medicine).toLowerCase().includes(search.term),
-      )
+      .filter((medicine) => {
+        if (selected.has(medicine.id)) return false;
+        const hay = [medicineName(medicine), medicine.generic, medicine.formula]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(search.term);
+      })
       .slice(0, 12) ?? [];
   const creditWarning =
     quote?.credit.license.state === "EXPIRED" ||
@@ -242,6 +248,7 @@ function Workspace({ branchId }: { branchId: string }) {
               <div className="space-y-2">
                 <SearchField
                   label="Find a medicine"
+                  placeholder="Brand, generic, salt/formula"
                   value={search.query}
                   onChange={(event) => search.search(event.target.value)}
                 />

@@ -164,7 +164,7 @@ export function Catalog() {
         <>
           <SearchField
             label="Search medicines"
-            placeholder="Brand, generic name or strength"
+            placeholder="Brand, generic name or salt/formula"
             maxLength={120}
             value={query}
             onChange={(e) => {

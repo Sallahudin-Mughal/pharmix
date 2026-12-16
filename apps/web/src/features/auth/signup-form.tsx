@@ -3,8 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
 import { Field } from "@/components/ui/field";
+import { buttonClass } from "@/components/ui/button";
 import { ApiError, authApi } from "@/lib/api";
 
 type SlugState = "idle" | "checking" | "available" | "taken" | "invalid";
@@ -62,6 +64,7 @@ export function SignupForm() {
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setError(null);
 
     if (slugState === "taken") {
@@ -97,17 +100,15 @@ export function SignupForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-danger-50 bg-danger-50 px-3.5 py-3 text-small font-medium text-danger-500"
-        >
-          {error}
-        </div>
-      ) : null}
+      {error && (
+        <section role="alert">
+          <Banner status="error" title={error} />
+        </section>
+      )}
 
       <Field
         label="Pharmacy name"
+        name="businessName"
         value={businessName}
         onChange={(event) => onBusinessName(event.target.value)}
         placeholder="Al-Shifa Pharmacy"
@@ -119,6 +120,7 @@ export function SignupForm() {
 
       <Field
         label="Pharmacy code"
+        name="slug"
         value={slug}
         onChange={(event) => onSlug(event.target.value)}
         onBlur={() => void checkSlug()}
@@ -132,6 +134,7 @@ export function SignupForm() {
 
       <Field
         label="Your name"
+        name="fullName"
         value={fullName}
         onChange={(event) => setFullName(event.target.value)}
         placeholder="Ayesha Khan"
@@ -143,6 +146,7 @@ export function SignupForm() {
 
       <Field
         label="Email"
+        name="email"
         type="email"
         value={email}
         onChange={(event) => setEmail(event.target.value)}
@@ -153,6 +157,7 @@ export function SignupForm() {
 
       <Field
         label="Password"
+        name="password"
         type="password"
         value={password}
         onChange={(event) => setPassword(event.target.value)}
@@ -163,13 +168,15 @@ export function SignupForm() {
         maxLength={128}
       />
 
-      <Button type="submit" size="lg" className="w-full" disabled={busy}>
-        {busy ? "Creating your pharmacy…" : "Create pharmacy"}
-      </Button>
-
-      <p className="text-[12px] leading-relaxed text-charcoal-500">
-        As owner, you can add branches and invite staff after signing up.
-      </p>
+      <Button
+        type="submit"
+        size="lg"
+        width="100%"
+        variant="primary"
+        className={buttonClass("primary", "lg", "w-full")}
+        isLoading={busy}
+        label={busy ? "Creating your pharmacy…" : "Create pharmacy"}
+      />
     </form>
   );
 }

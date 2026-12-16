@@ -96,6 +96,7 @@ export class CatalogService {
     const where = q
       ? { OR: [{ brand: match }, { generic: match }, { formula: match }, { barcode: match }] }
       : {};
+    const globalWhere = q ? { OR: [{ brand: match }, { generic: match }, { barcode: match }] } : {};
     const options = {
       where,
       skip: offset,
@@ -104,9 +105,12 @@ export class CatalogService {
     };
     return this.db.withTenant(this.context.requireTenantId(), async (tx) => {
       if (scope === "global") {
-        const available = { ...where, overrides: { none: {} } };
+        const available = { ...globalWhere, overrides: { none: {} } };
         const total = await tx.globalMedicine.count({ where: available });
-        const items = await tx.globalMedicine.findMany({ ...options, where: available });
+        const items = await tx.globalMedicine.findMany({
+          ...options,
+          where: available,
+        });
         return { items, total, more: offset + limit < total };
       }
       const total = await tx.medicine.count({ where });

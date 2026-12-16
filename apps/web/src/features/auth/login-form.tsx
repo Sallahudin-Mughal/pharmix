@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
 
-import { Button } from "@/components/ui/button";
-import { Field } from "@/components/ui/field";
+import { Field, RequiredMark } from "@/components/ui/field";
+import { buttonClass } from "@/components/ui/button";
 import { ApiError, authApi } from "@/lib/api";
-
-const IS_DEV = process.env.NODE_ENV !== "production";
 
 function EyeIcon({ off = false }: { off?: boolean }) {
   return off ? (
@@ -46,7 +47,8 @@ function EyeIcon({ off = false }: { off?: boolean }) {
 
 export function LoginForm() {
   const router = useRouter();
-  const [slug, setSlug] = useState(IS_DEV ? "al-shifa" : "");
+  const passwordId = useId();
+  const [slug, setSlug] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -55,6 +57,7 @@ export function LoginForm() {
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setError(null);
     setBusy(true);
 
@@ -72,14 +75,11 @@ export function LoginForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-danger-50 bg-danger-50 px-3.5 py-3 text-small font-medium text-danger-500"
-        >
-          {error}
-        </div>
-      ) : null}
+      {error && (
+        <section role="alert">
+          <Banner status="error" title={error} />
+        </section>
+      )}
 
       <Field
         label="Pharmacy code"
@@ -105,18 +105,21 @@ export function LoginForm() {
         required
       />
 
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <span className="text-small font-semibold text-charcoal-800">Password</span>
+      <VStack gap={0.5}>
+        <HStack justify="between" align="center" gap={2}>
+          <label htmlFor={passwordId} className="text-small font-semibold text-charcoal-800">
+            Password <RequiredMark />
+          </label>
           <Link
             href="/forgot-password"
-            className="text-[12px] font-semibold text-cobalt-600 hover:text-cobalt-700"
+            className="text-xs font-semibold text-cobalt-700 underline-offset-4 hover:underline"
           >
             Forgot password?
           </Link>
-        </div>
-        <div className="relative">
+        </HStack>
+        <VStack className="relative">
           <input
+            id={passwordId}
             name="password"
             type={showPassword ? "text" : "password"}
             value={password}
@@ -135,32 +138,18 @@ export function LoginForm() {
           >
             <EyeIcon off={showPassword} />
           </button>
-        </div>
-      </div>
+        </VStack>
+      </VStack>
 
-      <Button type="submit" size="lg" className="w-full" disabled={busy}>
-        {busy ? "Signing in…" : "Sign in"}
-      </Button>
-
-      {IS_DEV ? (
-        <div className="rounded-md border border-line-soft bg-ivory-50 px-3.5 py-3">
-          <p className="text-[12px] font-semibold text-charcoal-700">Local demo</p>
-          <p className="mt-1 text-[12px] leading-relaxed text-charcoal-500">
-            al-shifa · owner@alshifa.test · Pharmix#2026
-          </p>
-          <button
-            type="button"
-            className="mt-2 text-[12px] font-semibold text-cobalt-600 hover:text-cobalt-700"
-            onClick={() => {
-              setSlug("al-shifa");
-              setEmail("owner@alshifa.test");
-              setPassword("Pharmix#2026");
-            }}
-          >
-            Fill demo credentials
-          </button>
-        </div>
-      ) : null}
+      <Button
+        type="submit"
+        size="lg"
+        width="100%"
+        variant="primary"
+        className={buttonClass("primary", "lg", "w-full")}
+        isLoading={busy}
+        label={busy ? "Signing in…" : "Sign in"}
+      />
     </form>
   );
 }

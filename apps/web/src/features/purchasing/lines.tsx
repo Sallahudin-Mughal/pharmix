@@ -43,7 +43,7 @@ function MedicinePicker({ line }: { line?: Line }) {
     <div className="grid gap-3 md:grid-cols-2">
       <SearchField
         label="Find medicine"
-        placeholder="Brand, generic or barcode"
+        placeholder="Brand, generic, salt/formula or barcode"
         value={query}
         onChange={(e) => {
           setPage(undefined);

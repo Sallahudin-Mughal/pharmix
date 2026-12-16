@@ -84,6 +84,8 @@ const saleResult = {
 const medicineFields = {
   id: true,
   brand: true,
+  generic: true,
+  formula: true,
   strength: true,
   form: true,
   unit: true,

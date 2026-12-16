@@ -490,7 +490,7 @@ function Register({ branch, url }: { branch: string; url: string }) {
               ref={scanner}
               aria-label="Search items or scan barcode"
               maxLength={120}
-              placeholder="Search items / code · F2"
+              placeholder="Brand, generic, salt/formula or barcode  ·  F2"
               value={query}
               onChange={(e) => {
                 search(e.target.value);
