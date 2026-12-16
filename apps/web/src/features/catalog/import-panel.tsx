@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { catalog, groupKeys, groups, type Group } from "./data";
+import { catalog, groups, medicineGroups, type Group } from "./data";
 import { success } from "@/lib/notifications";
 
 type Missing = { group: Group; name: string };
@@ -14,12 +14,13 @@ const required = [
   "strength",
   "manufacturer",
   "category",
-  "taxCategory",
   "unit",
   "price",
 ];
-const flags = ["controlled", "prescriptionRequired", "isTaxInclusive"];
-const columns = [...required, "buyingPrice", "barcode", "hsCode", "schedule", ...flags, "units"];
+const flags = ["controlled", "prescriptionRequired"];
+const templateColumns = [...required, "formula", "buyingPrice", ...flags, "units"];
+const ignoredColumns = ["barcode", "schedule", "hsCode", "taxCategory", "isTaxInclusive"];
+const columns = [...templateColumns, ...ignoredColumns];
 async function read(file: File) {
   if (file.size > 10 * 1024 * 1024) throw Error("File exceeds 10 MB");
   const rows: unknown[][] = file.name.toLowerCase().endsWith(".xlsx")
@@ -43,7 +44,7 @@ async function read(file: File) {
       if (row.length > header.length) return { index, data: { extraColumns: true } };
       header.forEach((key, i) => {
         const value = String(row[i] ?? "").trim();
-        if (!value) return;
+        if (!value || ignoredColumns.includes(key)) return;
         if (flags.includes(key)) {
           data[key] = /^(true|yes|1)$/i.test(value)
             ? true
@@ -78,12 +79,10 @@ export async function importBatches<T>(
 }
 
 export function ImportPanel({
-  tax,
   complete,
   busy,
   setBusy,
 }: {
-  tax: boolean;
   complete: () => void;
   busy: boolean;
   setBusy: (value: boolean) => void;
@@ -122,7 +121,7 @@ export function ImportPanel({
       setMissing([]);
       if (!skipMissing) {
         const refs = await catalog.references();
-        const absent = groupKeys.flatMap((group) => {
+        const absent = medicineGroups.flatMap((group) => {
           const known = new Set(refs[group].map((entry) => entry.name));
           const names = new Set<string>();
           for (const { data } of rows) {
@@ -162,15 +161,18 @@ export function ImportPanel({
     <section className="space-y-4">
       <h2 className="text-h3 font-semibold">Import medicines</h2>
       <p className="text-small">
-        CSV or Excel (.xlsx), first sheet, up to 10,000 rows. Match names in Lists exactly. Keep
-        barcodes as text. Enter pack sizes as Strip=10|Box=100. Use true or false for flags. Use
-        price for the selling price and buyingPrice for the buying price, both per smallest unit in
-        PKR. Existing medicines are skipped.
+        CSV or Excel (.xlsx), first sheet, up to 10,000 rows. Match names in Lists exactly. Enter
+        pack sizes as Strip=10|Box=100. Use true or false for flags. Use price for the selling price
+        and buyingPrice for the buying price, both per base unit (smallest unit, e.g. pack) in PKR.
+        Optional <strong>formula</strong> column = salt/formula name. Existing medicines are
+        skipped.
       </p>
       <a
         className="block font-semibold text-cobalt-700"
         download="medicines.csv"
-        href={"data:text/csv;charset=utf-8," + encodeURIComponent(columns.join(",") + "\r\n")}
+        href={
+          "data:text/csv;charset=utf-8," + encodeURIComponent(templateColumns.join(",") + "\r\n")
+        }
       >
         Download CSV template
       </a>
@@ -208,19 +210,15 @@ export function ImportPanel({
                 <span className="min-w-0 break-words">
                   {groups[entry.group]} · <strong>{entry.name}</strong>
                 </span>
-                {entry.group === "taxCategory" && !tax ? (
-                  <span>Ask a tax manager to add this.</span>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="mist"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => addReference(entry)}
-                  >
-                    Add
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  variant="mist"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => addReference(entry)}
+                >
+                  Add
+                </Button>
               </li>
             ))}
           </ul>

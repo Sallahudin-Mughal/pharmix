@@ -128,10 +128,11 @@ function normalise(data: z.output<typeof party>) {
   const licenseExpiry = data.licenseExpiry ?? null;
   if ((licenseNo === null) !== (licenseExpiry === null))
     throw new BadRequestException("Enter both the drug licence number and its expiry date");
+  const phone = data.phone.replace(/[\s-]/g, "");
   return {
     name: data.name,
     customerType: data.customerType,
-    phone: data.phone,
+    phone,
     ntn: data.ntn,
     strn: data.strn,
     filerStatus: data.filerStatus,
@@ -140,6 +141,16 @@ function normalise(data: z.output<typeof party>) {
     creditLimitPaisa: data.creditLimit ?? null,
     creditDays: data.creditDays ?? null,
   };
+}
+
+async function assertPhoneFree(tx: Tx, tenantId: string, phone: string, id?: string) {
+  const value = phone.trim();
+  if (!value) return;
+  const found = await tx.customer.findFirst({
+    where: { tenantId, phone: value, ...(id ? { id: { not: id } } : {}) },
+    select: { id: true },
+  });
+  if (found) throw new ConflictException("This phone number already has a customer account");
 }
 
 function openingInvoices(
@@ -684,6 +695,10 @@ class CustomersController {
     return this.run(branch, async (tx, scope) => {
       if (input.action === "save") {
         const data = normalise(input);
+        const phoneKey = data.phone.trim();
+        if (phoneKey)
+          await lockKey(tx, "customer-phone:" + scope.tenantId + ":" + phoneKey.toLowerCase());
+        await assertPhoneFree(tx, scope.tenantId, data.phone, input.id);
         if (input.id) {
           const changed = await tx.customer.updateMany({
             where: { id: input.id },
@@ -704,7 +719,9 @@ class CustomersController {
           .create({ data: { tenantId: scope.tenantId, ...data }, select: { id: true } })
           .catch((error: unknown) => {
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
-              throw new ConflictException("That drug licence number is already in use");
+              throw new ConflictException(
+                "That drug licence number or phone number is already in use",
+              );
             throw error;
           });
         await this.audit.record(tx, {
@@ -841,6 +858,9 @@ class CustomersController {
     const key = (name: string, phone: string) =>
       JSON.stringify([name.trim().toLowerCase(), phone.trim().toLowerCase()]);
     const seen = new Set(existing.map((row) => key(row.name, row.phone)));
+    const phones = new Set(
+      existing.map((row) => row.phone.trim().toLowerCase()).filter((value) => value.length > 0),
+    );
     const licences = new Set(
       existing.filter((row) => row.licenseNo).map((row) => row.licenseNo!.toLowerCase()),
     );
@@ -880,6 +900,11 @@ class CustomersController {
           errors.push({ row: index + 2, message: "Customer name and phone already exist" });
           continue;
         }
+        const phoneKey = row.phone.trim().toLowerCase();
+        if (phoneKey && phones.has(phoneKey)) {
+          errors.push({ row: index + 2, message: "Phone number already has a customer account" });
+          continue;
+        }
         const licenseNo = row.licenseNo || null;
         let licenseExpiry: Date | null = null;
         if (licenseNo) {
@@ -915,13 +940,14 @@ class CustomersController {
           continue;
         }
         seen.add(customerKey);
+        if (phoneKey) phones.add(phoneKey);
         const customerId = randomUUID();
         createRows.push({
           id: customerId,
           tenantId: scope.tenantId,
           name: row.name,
           customerType: row.customerType,
-          phone: row.phone,
+          phone: row.phone.replace(/[\s-]/g, ""),
           ntn: row.ntn,
           strn: row.strn,
           filerStatus: row.filerStatus,

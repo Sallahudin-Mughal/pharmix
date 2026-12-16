@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { formatPKR } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
@@ -28,24 +29,49 @@ const messages = {
   pay: "Payment recorded",
   clearCheque: "Cheque marked as cleared",
 };
-const tabs = ["Suppliers", "Orders", "Goods receipts", "Returns", "Payments", "Ledger"] as const;
-type Tab = (typeof tabs)[number];
+const tabs = ["Suppliers", "Orders", "Returns", "Payments"] as const;
+type Tab = (typeof tabs)[number] | "Ledger" | "Goods receipts";
 const money = (n: number) => formatPKR(BigInt(n));
-export function Purchasing() {
+export function Purchasing({
+  initialTab = "Suppliers",
+  onlyTab,
+  initialSupplierId = "",
+}: {
+  initialTab?: Tab;
+  onlyTab?: boolean;
+  initialSupplierId?: string;
+} = {}) {
   const { activeBranch } = useSession();
   return activeBranch ? (
-    <Workspace key={activeBranch.id} branchId={activeBranch.id} />
+    <Workspace
+      key={activeBranch.id + ":" + initialTab + ":" + initialSupplierId}
+      branchId={activeBranch.id}
+      initialTab={initialTab}
+      onlyTab={onlyTab}
+      initialSupplierId={initialSupplierId}
+    />
   ) : (
     <p>Select an active branch to manage purchasing.</p>
   );
 }
-function Workspace({ branchId }: { branchId: string }) {
+function Workspace({
+  branchId,
+  initialTab,
+  onlyTab,
+  initialSupplierId,
+}: {
+  branchId: string;
+  initialTab: Tab;
+  onlyTab?: boolean;
+  initialSupplierId: string;
+}) {
+  const router = useRouter();
   const { tenant, activeBranch } = useSession();
   const url = "/purchasing/" + branchId;
   const today = usePaymentDay();
   const [data, setData] = useState<Snapshot>();
-  const [selected, select] = useState("");
-  const [tab, setTab] = useState<Tab>("Suppliers");
+  const [selected, select] = useState(initialSupplierId);
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [editing, edit] = useState<Supplier | null>();
   const [order, setOrder] = useState<Order>();
   const [creating, create] = useState(false);
@@ -68,7 +94,7 @@ function Workspace({ branchId }: { branchId: string }) {
     };
   }, [url, revision]);
   function open(next: Tab) {
-    setTab(next);
+    if (!onlyTab) setTab(next);
     edit(undefined);
     setOrder(undefined);
     create(false);
@@ -146,12 +172,18 @@ function Workspace({ branchId }: { branchId: string }) {
     <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-h1 font-extrabold">Purchasing</h1>
+          <h1 className="text-h1 font-extrabold">
+            {onlyTab && tab === "Ledger"
+              ? "Ledger"
+              : onlyTab && tab === "Goods receipts"
+                ? "Stocks"
+                : "Purchasing"}
+          </h1>
           <p className="text-small text-charcoal-600">
             {activeBranch?.name} · {activeBranch?.code}
           </p>
         </div>
-        {data && (
+        {data && !onlyTab && (
           <Button
             onClick={() => {
               fail("");
@@ -169,7 +201,7 @@ function Workspace({ branchId }: { branchId: string }) {
           <p role="status" className="text-small text-charcoal-900">
             <strong>Cheque reminders</strong> · {dueCheques} due today · {overdueCheques} overdue
           </p>
-          {tab !== "Payments" && (
+          {!onlyTab && tab !== "Payments" && (
             <Button variant="mist" size="sm" onClick={() => open("Payments")}>
               View cheques
             </Button>
@@ -223,20 +255,22 @@ function Workspace({ branchId }: { branchId: string }) {
               </div>
             </section>
           )}
-          <nav className="flex flex-wrap gap-1" aria-label="Purchasing">
-            {tabs.map((name) => (
-              <Button
-                key={name}
-                size="sm"
-                disabled={!supplier && name !== "Suppliers"}
-                aria-pressed={name === tab}
-                variant={name === tab ? "secondary" : "ghost"}
-                onClick={() => open(name)}
-              >
-                {name}
-              </Button>
-            ))}
-          </nav>
+          {!onlyTab && (
+            <nav className="flex flex-wrap gap-1" aria-label="Purchasing">
+              {tabs.map((name) => (
+                <Button
+                  key={name}
+                  size="sm"
+                  disabled={!supplier && name !== "Suppliers"}
+                  aria-pressed={name === tab}
+                  variant={name === tab ? "secondary" : "ghost"}
+                  onClick={() => open(name)}
+                >
+                  {name}
+                </Button>
+              ))}
+            </nav>
+          )}
           <section className="surface min-w-0 space-y-5 p-5 sm:p-6">
             {tab === "Suppliers" && (
               <Suppliers
@@ -250,8 +284,7 @@ function Workspace({ branchId }: { branchId: string }) {
                   if (await confirmArchive(s.name)) void save("archive", { supplierId: s.id });
                 }}
                 onLedger={(id) => {
-                  select(id);
-                  open("Ledger");
+                  router.push(`/app/ledger?supplier=${encodeURIComponent(id)}`);
                 }}
               />
             )}

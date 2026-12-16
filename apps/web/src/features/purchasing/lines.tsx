@@ -3,6 +3,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
 import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { Field, RequiredMark } from "@/components/ui/field";
+import { TrashIcon } from "@/components/ui/icons";
 import { catalog, selectStyle, labelStyle, type Page } from "../catalog/data";
 import { type Order, type Line } from "./types";
 import { fromPaisa } from "@pharmix/shared";
@@ -74,30 +75,6 @@ function MedicinePicker({ line }: { line?: Line }) {
           <Skeleton className="h-1 w-full" />
         </LoadingRegion>
       )}
-      {(!!offset || page?.more) && (
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            disabled={!offset}
-            onClick={() => {
-              setOffset(offset - 50);
-              setPage(undefined);
-            }}
-          >
-            Previous
-          </Button>
-          <Button
-            size="sm"
-            disabled={!page?.more}
-            onClick={() => {
-              setOffset(offset + 50);
-              setPage(undefined);
-            }}
-          >
-            Next
-          </Button>
-        </div>
-      )}
     </div>
   );
 }
@@ -133,9 +110,12 @@ export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
                 <Button
                   size="sm"
                   variant="ghost"
+                  aria-label={`Remove item ${i + 1}`}
+                  title="Remove item"
+                  className="bg-danger-500 text-white hover:bg-danger-500 hover:brightness-90 active:brightness-75"
                   onClick={() => setIds(ids.filter((v) => v !== id))}
                 >
-                  Remove
+                  <TrashIcon className="size-4" />
                 </Button>
               )}
             </div>
@@ -143,7 +123,7 @@ export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
             <div className="grid gap-3 sm:grid-cols-3">
               <Field
                 name="packs"
-                label="Paid packs"
+                label="Paid cartons"
                 type="number"
                 required
                 min={1}
@@ -153,7 +133,7 @@ export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
               />
               <Field
                 name="packSize"
-                label="Units per pack"
+                label="Packs per carton"
                 type="number"
                 required
                 min={1}
@@ -163,7 +143,7 @@ export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
               />
               <Field
                 name="cost"
-                label="Pack cost (Rs)"
+                label="Cost per carton (Rs)"
                 required
                 inputMode="decimal"
                 readOnly={!!line}
@@ -175,15 +155,20 @@ export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
                   <Field name="expiry" label="Expiry" type="date" required />
                   <Field
                     name="bonus"
-                    label="Bonus packs"
+                    label="Bonus cartons"
                     type="number"
                     min={0}
                     max={100000}
                     defaultValue={0}
                     required
                   />
-                  <Field name="mrp" label="MRP per pack (Rs)" required inputMode="decimal" />
-                  <Field name="tp" label="Trade price per pack (Rs)" required inputMode="decimal" />
+                  <Field name="mrp" label="MRP per carton (Rs)" required inputMode="decimal" />
+                  <Field
+                    name="tp"
+                    label="Trade price per carton (Rs)"
+                    required
+                    inputMode="decimal"
+                  />
                 </>
               )}
             </div>

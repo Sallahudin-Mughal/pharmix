@@ -21,6 +21,7 @@ export type Medicine = {
   id: string;
   brand: string;
   generic: string;
+  formula?: string | null;
   form: string;
   strength: string;
   barcode?: string | null;
@@ -61,3 +62,4 @@ export const selectStyle =
   "mt-1.5 block h-11 w-full rounded-md border border-line-strong bg-white px-3 text-[15px] font-normal";
 export const labelStyle = "block text-small font-semibold text-charcoal-800";
 export const groupKeys = Object.keys(groups) as Group[];
+export const medicineGroups: Group[] = ["manufacturer", "category"];

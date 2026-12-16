@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState, useEffect, useMemo } from "react";
 import { SearchField, useLocalSearch } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
@@ -216,7 +216,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
   const all = data.medicines.flatMap((m) => m.batches);
   const labels = new Map(
     data.medicines.flatMap((m) =>
-      m.batches.map((b) => [b.id, title(m) + " · " + b.batchNo] as const),
+      m.batches.map((b) => [b.id, title(m) + " Â· " + b.batchNo] as const),
     ),
   );
   const pending = new Set(
@@ -230,7 +230,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
         <div>
           <h1 className="text-h1 font-extrabold">Inventory</h1>
           <p className="text-small text-charcoal-600">
-            {name} · {data.date} · Smallest units
+            {name} · {data.date} · Stock in packs (base units)
           </p>
         </div>
         <Button variant="mist" onClick={reload}>
@@ -346,7 +346,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
           </div>
           {tab === "Physical count" && (
             <p>
-              Enter the actual number of smallest units in each batch. Stock changes only after
+              Enter the actual number of packs (base units) in each batch. Stock changes only after
               approval.
             </p>
           )}
@@ -354,7 +354,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
             <p className="surface p-6">
               {data.medicines.length
                 ? "No matching batches."
-                : "No medicines yet. Add medicines in the catalog and receive stock in Purchasing."}
+                : "No medicines yet. Add medicines in the catalog and receive stock in Stocks."}
             </p>
           )}
           {shown.map(({ m, batches }) => (
@@ -365,7 +365,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
                     {title(m)} {m.low && <Badge tone="warning">Low stock</Badge>}
                   </h2>
                   <p className="text-small text-charcoal-600">
-                    {m.generic} · Available {m.available} ({m.unit}) · Reorder at {m.level}
+                    {m.generic} Â· Available {m.available} ({m.unit}) Â· Reorder at {m.level}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -474,7 +474,8 @@ function Stock({ branch, name }: { branch: string; name: string }) {
                 </Badge>
               </h2>
               <p>
-                {r.createdAt.slice(0, 10)} · {r.kind} · Recorded {r.expected} · Counted {r.counted}
+                {r.createdAt.slice(0, 10)} Â· {r.kind} Â· Recorded {r.expected} Â· Counted{" "}
+                {r.counted}
               </p>
               <p className="break-words text-small">{r.reason}</p>
               {approve && r.status === "PENDING" && (
@@ -555,19 +556,19 @@ function Stock({ branch, name }: { branch: string; name: string }) {
           onSubmit={submit}
         >
           <p className="font-semibold">
-            {title(action.medicine)} · {action.medicine.unit}{" "}
-            {"batch" in action && " · " + action.batch.batchNo}
+            {title(action.medicine)} Â· {action.medicine.unit}{" "}
+            {"batch" in action && " Â· " + action.batch.batchNo}
           </p>
           {action.type === "history" && (
             <>
               <p>
-                On hand {action.batch.quantity} · Ledger {action.batch.ledger}
+                On hand {action.batch.quantity} Â· Ledger {action.batch.ledger}
               </p>
               {history?.map((h) => (
                 <div key={h.id} className="border-t border-line-soft pt-2">
                   <p>
-                    {new Date(h.createdAt).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })} ·{" "}
-                    {h.type} · {h.toBranchId === branch ? "+" : "−"}
+                    {new Date(h.createdAt).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })} Â·{" "}
+                    {h.type} Â· {h.toBranchId === branch ? "+" : "âˆ’"}
                     {h.quantity}
                   </p>
                   <p className="break-all text-small text-charcoal-600">{h.documentId}</p>
@@ -603,7 +604,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
                 const b = action.medicine.batches.find((b) => b.id === p.batchId);
                 return (
                   <p key={p.batchId}>
-                    {b?.batchNo} · {b?.expiry.slice(0, 10)} · {p.quantity} units
+                    {b?.batchNo} Â· {b?.expiry.slice(0, 10)} Â· {p.quantity} units
                   </p>
                 );
               })}

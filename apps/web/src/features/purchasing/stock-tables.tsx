@@ -48,7 +48,7 @@ export function OrderItemsTable({ order }: { order: Order }) {
   return (
     <StockTable
       label={`Items in ${order.number}`}
-      columns={["Medicine", "Paid packs", "Units per pack", "Pack cost", "Line total"]}
+      columns={["Medicine", "Paid cartons", "Packs per carton", "Cost per carton", "Line total"]}
       numericFrom={1}
     >
       {order.purchaseOrderItemRows.map((item, index) => (
@@ -78,13 +78,13 @@ export function ReceiptStockTable({ number, batches }: { number: string; batches
         "Medicine",
         "Batch no.",
         "Expiry",
-        "Paid packs",
-        "Bonus packs",
-        "Units per pack",
+        "Paid cartons",
+        "Bonus cartons",
+        "Packs per carton",
         "Current stock",
-        "Pack cost",
-        "MRP per pack",
-        "Trade price per pack",
+        "Cost per carton",
+        "MRP per carton",
+        "Trade price per carton",
       ]}
       numericFrom={3}
     >
@@ -192,7 +192,7 @@ export function ReturnStockForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           key={selected?.id ?? "no-batch"}
-          label="Smallest units to return"
+          label="Packs to return (base units)"
           name="quantity"
           required
           type="number"

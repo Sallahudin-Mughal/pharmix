@@ -1,14 +1,15 @@
-import { importBatches, ImportPanel } from "./import-panel";
+﻿import { importBatches, ImportPanel } from "./import-panel";
 import { messageOf } from "@/lib/api";
 import { Field, RequiredMark } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { DialogClose } from "@/components/ui/dialog-close";
+import { TrashIcon } from "@/components/ui/icons";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   catalog,
   groups,
-  groupKeys,
   labelStyle,
+  medicineGroups,
   selectStyle,
   type Medicine,
   type References,
@@ -17,19 +18,26 @@ import {
 const fields = {
   brand: "Brand",
   generic: "Generic name",
+  formula: "Formula / Salt name",
   form: "Dosage form",
   strength: "Strength",
-  unit: "Smallest unit",
-  buyingPrice: "Buying price per smallest unit (PKR)",
-  price: "Selling price per smallest unit (PKR)",
-  barcode: "Barcode",
-  schedule: "Schedule",
-  hsCode: "HS code",
+  unit: "Base unit (smallest,  Pack)",
+  buyingPrice: "Buying price per base unit / pack (PKR)",
+  price: "Selling price per base unit / pack (PKR)",
+};
+const placeholders: Partial<Record<keyof typeof fields, string>> = {
+  brand: " Panadol",
+  generic: " Paracetamol",
+  formula: " Paracetamol 500mg / Amoxicillin + Clavulanic Acid",
+  form: " Tablet / Syrup / Injection",
+  strength: " 500mg / 5ml",
+  unit: " Pack / Tablet / Bottle",
+  buyingPrice: " 120.00",
+  price: " 150.00",
 };
 const flags = {
   controlled: "Controlled drug",
-  prescriptionRequired: "Prescription required",
-  isTaxInclusive: "Selling price includes tax",
+  prescriptionRequired: "Needs doctor prescription",
 };
 export function Editor({
   item,
@@ -39,7 +47,6 @@ export function Editor({
   cancel,
   busy,
   error,
-  tax,
   openLists,
   refresh,
 }: {
@@ -50,7 +57,6 @@ export function Editor({
   cancel: () => void;
   busy: boolean;
   error: string;
-  tax: boolean;
   refresh: () => void;
   openLists: () => void;
 }) {
@@ -114,7 +120,7 @@ export function Editor({
     }
   }
   const dialog = useRef<HTMLDialogElement>(null);
-  const missing = groupKeys.filter((key) => !refs[key].length);
+  const missing = medicineGroups.filter((key) => !refs[key].length);
   useLayoutEffect(() => {
     const modal = dialog.current!;
     const previousOverflow = document.body.style.overflow;
@@ -176,9 +182,6 @@ export function Editor({
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-ivory-100 p-3 text-small">
               <p>
                 Set up {missing.map((key) => groups[key].toLowerCase()).join(", ")} before saving.
-                {!tax &&
-                  missing.includes("taxCategory") &&
-                  " Ask an owner or manager to add a tax category."}
               </p>
               <Button disabled={locked} variant="mist" size="sm" onClick={openLists}>
                 Open lists
@@ -187,7 +190,7 @@ export function Editor({
           )}
 
           <div hidden={!csv}>
-            <ImportPanel complete={refresh} busy={working} setBusy={setWorking} tax={tax} />
+            <ImportPanel complete={refresh} busy={working} setBusy={setWorking} />
           </div>
           <div hidden={csv}>
             {rows.map((id, index) => (
@@ -208,12 +211,15 @@ export function Editor({
                         size="sm"
                         variant="ghost"
                         disabled={rows.length === 1}
+                        aria-label={`Remove medicine ${index + 1}`}
+                        title="Remove medicine"
+                        className="bg-danger-500 text-white hover:bg-danger-500 hover:brightness-90 active:brightness-75"
                         onClick={() => {
                           setRows(rows.filter((row) => row !== id));
                           setStatus("");
                         }}
                       >
-                        Remove medicine
+                        <TrashIcon className="size-4" />
                       </Button>
                     </div>
                   )}
@@ -265,7 +271,11 @@ export function Editor({
                 Cancel
               </Button>
               <Button disabled={locked || !!missing.length} onClick={submit}>
-                {locked ? "Saving…" : multiple ? "Save all (" + rows.length + ")" : "Save medicine"}
+                {locked
+                  ? "Savingâ€¦"
+                  : multiple
+                    ? "Save all (" + rows.length + ")"
+                    : "Save medicine"}
               </Button>
             </div>
           </footer>
@@ -281,8 +291,8 @@ function readMedicine(form: HTMLFormElement) {
   return {
     ...Object.fromEntries(
       Object.keys(fields)
-        .concat(groupKeys)
-        .filter((key) => key !== "buyingPrice" || data.get(key))
+        .concat(medicineGroups)
+        .filter((key) => (key !== "buyingPrice" && key !== "formula") || data.get(key))
         .map((key) => [key, data.get(key) || null]),
     ),
     ...Object.fromEntries(Object.keys(flags).map((key) => [key, data.has(key)])),
@@ -310,17 +320,16 @@ function MedicineFields({
               key={key}
               name={key}
               label={label}
+              placeholder={placeholders[key as keyof typeof fields]}
               maxLength={120}
-              required={
-                key === "buyingPrice" ? creating : !["schedule", "hsCode", "barcode"].includes(key)
-              }
+              required={key !== "buyingPrice" || creating}
               defaultValue={String(item[key as keyof Medicine] ?? "")}
               inputMode={isPrice ? "decimal" : undefined}
               pattern={isPrice ? "[0-9]{1,12}(\\.[0-9]{1,2})?" : undefined}
             />
           );
         })}
-        {groupKeys.map((key) => (
+        {medicineGroups.map((key) => (
           <label key={key} className={labelStyle}>
             {groups[key]} <RequiredMark />
             <select name={key} required className={selectStyle} defaultValue={item[key] ?? ""}>
@@ -345,16 +354,18 @@ function MedicineFields({
         ))}
       </div>
       <fieldset className="space-y-3 border-t border-line-soft pt-4">
-        <legend className="font-semibold">Pack conversions</legend>
+        <legend className="font-semibold">Pack / Carton conversions</legend>
         <p className="text-small text-charcoal-600">
-          Enter the number of smallest units in each pack. For example, a strip has 10 tablets and a
-          box has 100.
+          Base unit (smallest) = <strong>Pack</strong> (wholesaler). Us se baray unit ke liye
+          conversion add karein. Example: 1 Carton me 24 packs hon to name <strong>Carton</strong>{" "}
+          aur base units <strong>24</strong>.
         </p>
         {units.map((unit, index) => (
           <div key={index} className="flex flex-wrap items-end gap-3">
             <Field
               name="pack"
-              label="Pack name"
+              label="Bigger unit name ( Carton)"
+              placeholder=" Carton / Box"
               required
               value={unit.name}
               onChange={(e) =>
@@ -365,7 +376,8 @@ function MedicineFields({
             />
             <Field
               name="factor"
-              label="Smallest units"
+              label="How many base units inside (packs per carton)"
+              placeholder=" 24"
               type="number"
               min={2}
               max={2147483647}

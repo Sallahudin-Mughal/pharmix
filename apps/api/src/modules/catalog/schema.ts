@@ -27,11 +27,12 @@ export const medicine = z
   .object({
     brand: name,
     generic: name,
+    formula: name.nullish(),
     form: name,
     strength: name,
     manufacturer: name,
     category: name,
-    taxCategory: name,
+    taxCategory: name.nullish(),
     barcode: name.nullish(),
     schedule: name.nullish(),
     hsCode: name.nullish(),

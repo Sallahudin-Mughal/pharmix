@@ -21,6 +21,22 @@ import {
   UserIcon,
   UsersIcon,
 } from "@/components/ui/icons";
+
+const BookIcon = ({ className }: { className?: string }) => (
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />
+  </svg>
+);
 import { cn } from "@/lib/cn";
 import { useSession } from "./session";
 import { initials, ROLE_LABEL } from "./staff";
@@ -80,6 +96,20 @@ const NAV: NavItem[] = [
     label: "Purchasing",
     description: "Suppliers, orders and receipts",
     Icon: LedgerIcon,
+    permission: "purchase.manage",
+  },
+  {
+    href: "/app/stocks",
+    label: "Stocks",
+    description: "Goods receipts and stock receiving",
+    Icon: ArchiveIcon,
+    permission: "purchase.manage",
+  },
+  {
+    href: "/app/ledger",
+    label: "Ledger",
+    description: "Supplier balances and entries",
+    Icon: BookIcon,
     permission: "purchase.manage",
   },
   {

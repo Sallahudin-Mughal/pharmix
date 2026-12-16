@@ -725,7 +725,9 @@ function Register({ branch, url }: { branch: string; url: string }) {
                     </button>
                   </div>
                   {p.controlled && <Badge tone="danger">Controlled</Badge>}{" "}
-                  {p.prescriptionRequired && <Badge tone="warning">Prescription required</Badge>}
+                  {p.prescriptionRequired && (
+                    <Badge tone="warning">Needs doctor prescription</Badge>
+                  )}
                   {expanded === index && (
                     <div className="mt-2 space-y-2 rounded-lg bg-mist-50 p-2">
                       <div className="grid gap-2">

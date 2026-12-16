@@ -167,6 +167,7 @@ model Medicine {
   global                GlobalMedicine?     @relation(fields: [globalId], references: [id], onDelete: Restrict)
   brand                 String
   generic               String
+  formula               String?
   form                  String
   strength              String
   barcode               String?

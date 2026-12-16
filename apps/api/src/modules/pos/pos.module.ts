@@ -321,7 +321,7 @@ class PosController {
       return tx.medicine.findMany({
         where: {
           form: form || undefined,
-          OR: [{ brand: match }, { generic: match }, { barcode: match }],
+          OR: [{ brand: match }, { generic: match }, { formula: match }, { barcode: match }],
         },
         select,
         orderBy: [{ brand: "asc" }, { id: "asc" }],

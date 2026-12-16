@@ -17,6 +17,14 @@ type Point = {
   returnedPaisa: number;
   taxPaisa: number;
 };
+type ChequeRow = {
+  id: string;
+  party: string;
+  amountPaisa: number;
+  chequeDate: string | null;
+  encashDate: string | null;
+  clearedAt: string | null;
+};
 type Overview = {
   today: string;
   trend: Point[];
@@ -29,6 +37,8 @@ type Overview = {
   top: { medicine: string; units: number }[];
   payments: { method: string; amountPaisa: number }[];
   recent: { date: string; invoice: string; type: string; staff: string; amountPaisa: number }[];
+  chequesOut: ChequeRow[];
+  chequesIn: ChequeRow[];
 };
 const metricIcons = [LedgerIcon, ActivityIcon, ArchiveIcon, BellIcon];
 const money = (n: number) => formatPKR(BigInt(n));
@@ -38,6 +48,80 @@ const label = (day: string) =>
   new Date(day).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const report = (kind: string, date?: string) =>
   "/app/reports?kind=" + kind + (date ? "&date=" + date : "");
+
+function chequeStatus(row: ChequeRow, today: string) {
+  if (row.clearedAt) return { label: "Cleared", tone: "text-success-700 bg-success-50" };
+  const due = row.encashDate?.slice(0, 10);
+  if (!due) return { label: "Pending", tone: "text-charcoal-700 bg-ivory-100" };
+  if (due < today) return { label: "Overdue", tone: "text-danger-600 bg-danger-50" };
+  if (due === today) return { label: "Due today", tone: "text-warning-700 bg-warning-50" };
+  return { label: "Pending", tone: "text-charcoal-700 bg-ivory-100" };
+}
+
+function ChequeList({
+  title,
+  hint,
+  rows,
+  today,
+  href,
+  empty,
+}: {
+  title: string;
+  hint: string;
+  rows: ChequeRow[];
+  today: string;
+  href: string;
+  empty: string;
+}) {
+  return (
+    <section className="surface min-w-0 p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="font-bold">{title}</h2>
+          <p className="text-xs text-charcoal-500">{hint}</p>
+        </div>
+        <Link href={href} className="shrink-0 text-sm font-semibold text-cobalt-700">
+          View all →
+        </Link>
+      </div>
+      {!rows.length ? (
+        <p className="py-8 text-center text-sm text-charcoal-500">{empty}</p>
+      ) : (
+        <ul className="mt-4 divide-y divide-line-soft">
+          {rows.map((row) => {
+            const status = chequeStatus(row, today);
+            return (
+              <li
+                key={row.id}
+                className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-charcoal-900" title={row.party}>
+                    {row.party}
+                  </p>
+                  <p className="text-xs text-charcoal-500">
+                    {(row.chequeDate || row.encashDate)?.slice(0, 10) ?? "No date"}
+                    {row.encashDate ? ` · encash ${row.encashDate.slice(0, 10)}` : ""}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="font-semibold tabular-nums text-charcoal-900">
+                    {money(row.amountPaisa)}
+                  </p>
+                  <span
+                    className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.tone}`}
+                  >
+                    {status.label}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function Trend({ data }: { data: Overview }) {
   const [span, setSpan] = useState(7);
@@ -296,6 +380,25 @@ export function OverviewPanel({ branch }: { branch: string }) {
               </Link>
             </section>
           </div>
+          <div className="grid gap-4 xl:grid-cols-2">
+            <ChequeList
+              title="Cheques given"
+              hint="Cheques you gave to suppliers / wholesalers"
+              rows={data.chequesOut ?? []}
+              today={data.today}
+              href="/app/purchasing"
+              empty="No supplier cheques recorded."
+            />
+            <ChequeList
+              title="Cheques received"
+              hint="Cheques customers gave to you"
+              rows={data.chequesIn ?? []}
+              today={data.today}
+              href="/app/customers"
+              empty="No customer cheques recorded."
+            />
+          </div>
+
           <section className="surface overflow-hidden">
             <div className="flex items-center justify-between gap-2 p-5">
               <h2 className="font-bold">Recent transactions</h2>

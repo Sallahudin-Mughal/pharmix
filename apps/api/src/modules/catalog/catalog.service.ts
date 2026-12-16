@@ -19,6 +19,7 @@ type Tx = Prisma.TransactionClient;
 type Group = z.infer<typeof group>;
 type Entry = z.infer<typeof medicine>;
 const byName = { orderBy: { name: "asc" } } as const;
+const DEFAULT_TAX_CATEGORY = "General";
 
 async function lists(tx: Tx) {
   return {
@@ -28,17 +29,45 @@ async function lists(tx: Tx) {
   };
 }
 
-function prepare(item: Entry, references: Awaited<ReturnType<typeof lists>>, tenantId: string) {
+async function ensureDefaultTaxCategory(
+  tx: Tx,
+  tenantId: string,
+  references: Awaited<ReturnType<typeof lists>>,
+) {
+  const existing = references.taxCategory[0];
+  if (existing) return existing.id;
+  const created = await tx.taxCategory.create({
+    data: { tenantId, name: DEFAULT_TAX_CATEGORY },
+    select: { id: true, name: true },
+  });
+  references.taxCategory.push({ ...created, tenantId });
+  return created.id;
+}
+
+async function prepare(
+  tx: Tx,
+  tenantId: string,
+  item: Entry,
+  references: Awaited<ReturnType<typeof lists>>,
+) {
   const { manufacturer, category, taxCategory, price, buyingPrice, units, ...fields } = item;
-  function lookup(key: Group, value: string) {
+  function lookup(key: "manufacturer" | "category", value: string) {
     const match = references[key].find((row) => row.name === value);
     if (!match) throw new BadRequestException("Unknown " + key + ": " + value);
     return match.id;
   }
+  const taxCategoryId = taxCategory
+    ? (() => {
+        const match = references.taxCategory.find((row) => row.name === taxCategory);
+        if (!match) throw new BadRequestException("Unknown taxCategory: " + taxCategory);
+        return match.id;
+      })()
+    : await ensureDefaultTaxCategory(tx, tenantId, references);
   return {
     data: {
       ...fields,
       tenantId,
+      formula: item.formula?.trim() || null,
       barcode: item.barcode ?? null,
       hsCode: item.hsCode ?? null,
       schedule: item.schedule ?? null,
@@ -46,7 +75,7 @@ function prepare(item: Entry, references: Awaited<ReturnType<typeof lists>>, ten
       ...(buyingPrice === undefined ? {} : { buyingPricePaisa: toPaisa(buyingPrice) }),
       manufacturerId: lookup("manufacturer", manufacturer),
       categoryId: lookup("category", category),
-      taxCategoryId: lookup("taxCategory", taxCategory),
+      taxCategoryId,
     },
     units: [{ name: item.unit, factor: 1 }, ...units],
   };
@@ -64,7 +93,9 @@ export class CatalogService {
   async find(query: unknown) {
     const { q, offset, scope, limit } = parse(search, query);
     const match = { contains: q.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
-    const where = q ? { OR: [{ brand: match }, { generic: match }, { barcode: match }] } : {};
+    const where = q
+      ? { OR: [{ brand: match }, { generic: match }, { formula: match }, { barcode: match }] }
+      : {};
     const options = {
       where,
       skip: offset,
@@ -94,6 +125,7 @@ export class CatalogService {
         globalId: row.globalId,
         brand: row.brand,
         generic: row.generic,
+        formula: row.formula,
         form: row.form,
         strength: row.strength,
         manufacturer: row.manufacturer.name,
@@ -239,7 +271,8 @@ export class CatalogService {
     const item = parse(medicine, body);
     const target = recordId ? parse(id, recordId) : randomUUID();
     return this.change(recordId ? "MEDICINE_UPDATED" : "MEDICINE_CREATED", async (tx, tenantId) => {
-      const { data, units } = prepare(item, await lists(tx), tenantId);
+      const refs = await lists(tx);
+      const { data, units } = await prepare(tx, tenantId, item, refs);
       const previous = recordId
         ? await tx.medicine.findUniqueOrThrow({ where: { id: target } })
         : null;
@@ -303,7 +336,11 @@ export class CatalogService {
           continue;
         }
         try {
-          pending.push({ index, id: randomUUID(), ...prepare(result.data, refs, tenantId) });
+          pending.push({
+            index,
+            id: randomUUID(),
+            ...(await prepare(tx, tenantId, result.data, refs)),
+          });
         } catch (error) {
           if (!(error instanceof BadRequestException)) throw error;
           errors.push({ index, message: error.message });

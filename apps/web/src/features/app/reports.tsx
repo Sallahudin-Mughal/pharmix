@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { fromPaisa, formatPKR } from "@pharmix/shared";
@@ -56,8 +56,8 @@ const labels: Record<string, string> = {
   batch: "Batch",
   expiry: "Expiry",
   unit: "Unit",
-  packSize: "Pack size",
-  packCostPaisa: "Pack cost",
+  packSize: "Packs per carton",
+  packCostPaisa: "Cost per carton",
   valuePaisa: "Stock value",
   days: "Days left",
   available: "Available",
@@ -65,13 +65,13 @@ const labels: Record<string, string> = {
 };
 const cash = (k: string) => k.endsWith("Paisa");
 const display = (k: string, value: Row[string]) =>
-  cash(k) && typeof value === "number" ? formatPKR(BigInt(value)) : (value ?? "—");
+  cash(k) && typeof value === "number" ? formatPKR(BigInt(value)) : (value ?? "â€”");
 const dateKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const tips: Partial<Record<Kind, string>> = {
   profit:
     "After discounts and returns, excluding tax and bill rounding. Cost comes from each original sale line.",
   purchases: "Receipts and purchase returns by posting date.",
-  stock: "Current positive stock, including expired batches, valued at each batch’s pack cost.",
+  stock: "Current positive stock, including expired batches, valued at each batchâ€™s pack cost.",
   expiry:
     "Expired stock and batches expiring within the selected number of days. Zero means today.",
   low: "Available unexpired, reconciled stock at or below the reorder level.",
@@ -108,7 +108,7 @@ export function Reports() {
   const branch = activeBranch?.id;
   const invalid = inventory
     ? windowed && (!Number.isInteger(+days) || +days < 1 || +days > 3650)
-      ? "Enter 1–3650 days."
+      ? "Enter 1â€“3650 days."
       : ""
     : !from || !to || from > to
       ? "Choose a valid date range."
@@ -155,7 +155,7 @@ export function Reports() {
     "PKR",
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" Â· ");
   const totals = keys.map((k, i) =>
     !i
       ? "Total"
@@ -194,7 +194,7 @@ export function Reports() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-h1 font-extrabold">Reports</h1>
-          <p className="text-sm text-charcoal-600">Pakistan business dates · Amounts in PKR</p>
+          <p className="text-sm text-charcoal-600">Pakistan business dates Â· Amounts in PKR</p>
         </div>
         <Button size="sm" variant="mist" onClick={() => reload((v) => v + 1)}>
           Refresh
@@ -371,7 +371,7 @@ export function Reports() {
           {pages > 1 && (
             <nav aria-label="Report pages" className="ml-auto flex items-center gap-2">
               <Button variant="mist" size="sm" disabled={!page} onClick={() => setPage(page - 1)}>
-                ‹
+                â€¹
               </Button>
               <select
                 aria-label="Page"
@@ -391,7 +391,7 @@ export function Reports() {
                 disabled={page + 1 >= pages}
                 onClick={() => setPage(page + 1)}
               >
-                ›
+                â€º
               </Button>
             </nav>
           )}

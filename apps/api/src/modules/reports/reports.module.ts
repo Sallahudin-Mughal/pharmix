@@ -187,6 +187,21 @@ SELECT method,sum(amount)::bigint AS "amountPaisa" FROM tender GROUP BY method`)
       const [returns] = await run(
         sql`${docs} SELECT count(*)::int AS notes,coalesce(sum(refund_paisa),0)::bigint AS "refundPaisa" FROM credits WHERE created_at>=${morning}`,
       );
+      const pscope = sql`p.tenant_id=${tenantId}::uuid AND p.branch_id=${branchId}::uuid`;
+      const chequesOut = await run(sql`
+SELECT p.id,s.name AS party,p.amount_paisa AS "amountPaisa",p.cheque_date::text AS "chequeDate",
+ p.cheque_encash_date::text AS "encashDate",p.cheque_cleared_at::text AS "clearedAt"
+FROM payments p JOIN suppliers s ON s.id=p.party_id
+WHERE ${pscope} AND p.party_type='SUPPLIER' AND p.method='Cheque'
+ORDER BY (p.cheque_cleared_at IS NOT NULL), coalesce(p.cheque_encash_date,p.cheque_date,p.created_at::date) ASC, p.created_at DESC
+LIMIT 8`);
+      const chequesIn = await run(sql`
+SELECT p.id,c.name AS party,p.amount_paisa AS "amountPaisa",p.cheque_date::text AS "chequeDate",
+ p.cheque_encash_date::text AS "encashDate",p.cheque_cleared_at::text AS "clearedAt"
+FROM payments p JOIN customers c ON c.id=p.party_id
+WHERE ${pscope} AND p.party_type='CUSTOMER' AND p.method IN ('Cheque','CHEQUE')
+ORDER BY (p.cheque_cleared_at IS NOT NULL), coalesce(p.cheque_encash_date,p.cheque_date,p.created_at::date) ASC, p.created_at DESC
+LIMIT 8`);
       return toJsonSafe({
         today: now,
         trend,
@@ -196,6 +211,8 @@ SELECT method,sum(amount)::bigint AS "amountPaisa" FROM tender GROUP BY method`)
         ...balance,
         ...alerts,
         ...returns,
+        chequesOut,
+        chequesIn,
       });
     });
   }

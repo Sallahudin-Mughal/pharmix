@@ -164,7 +164,7 @@ export function Catalog() {
         <>
           <SearchField
             label="Search medicines"
-            placeholder="Brand, generic name or barcode"
+            placeholder="Brand, generic name or strength"
             maxLength={120}
             value={query}
             onChange={(e) => {
@@ -219,7 +219,6 @@ export function Catalog() {
           save={save}
           busy={busy}
           error={error}
-          tax={tax}
           openLists={() => open("lists")}
           cancel={() => {
             setEdit(undefined);
@@ -247,21 +246,18 @@ function MedicineDetails({
     return () => modal.close();
   }, []);
 
-  const details = [
+  const details: [string, string | null | undefined][] = [
     ["Generic name", item.generic],
+    ["Formula / Salt", item.formula],
     ["Manufacturer", item.manufacturer],
     ["Dosage form", item.form],
     ["Strength", item.strength],
-    ["Barcode", item.barcode],
   ];
   if (!shared) {
     details.push(
       ["Category", item.category],
-      ["Tax category", item.taxCategory],
-      ["Smallest unit", item.unit],
+      ["Base unit (smallest)", item.unit],
       ["Selling price", item.price == null ? undefined : `Rs ${item.price}`],
-      ["Schedule", item.schedule],
-      ["HS code", item.hsCode],
     );
     if (item.buyingPrice !== undefined) {
       details.push(["Buying price", item.buyingPrice === null ? null : `Rs ${item.buyingPrice}`]);
@@ -293,11 +289,10 @@ function MedicineDetails({
             </div>
           ))}
         </dl>
-        {!shared && (item.controlled || item.prescriptionRequired || item.isTaxInclusive) && (
+        {!shared && (item.controlled || item.prescriptionRequired) && (
           <ul className="list-inside list-disc border-t border-line-soft pt-3 text-sm">
             {item.controlled && <li>Controlled drug</li>}
             {item.prescriptionRequired && <li>Prescription required</li>}
-            {item.isTaxInclusive && <li>Selling price includes tax</li>}
           </ul>
         )}
         {!!item.units?.length && (
@@ -361,8 +356,7 @@ function MedicineTable({
       "Form",
       "Strength",
       "Manufacturer",
-      "Barcode",
-      ...(shared ? [] : ["Category", "Tax category", "Unit", "Selling price (Rs)"]),
+      ...(shared ? [] : ["Category", "Unit", "Selling price (Rs)"]),
       ...(showBuyingPrice ? ["Buying price (Rs)"] : []),
     ];
     const data = (chosen.length ? chosen : rows).map((r) => [
@@ -371,8 +365,7 @@ function MedicineTable({
       r.form,
       r.strength,
       r.manufacturer,
-      r.barcode,
-      ...(shared ? [] : [r.category, r.taxCategory, r.unit, r.price]),
+      ...(shared ? [] : [r.category, r.unit, r.price]),
       ...(showBuyingPrice ? [r.buyingPrice] : []),
     ]);
     const csv = [cells, ...data]
@@ -504,7 +497,7 @@ function MedicineTable({
                         <span className="block text-xs text-danger-500">Controlled</span>
                       )}
                       {r.prescriptionRequired && (
-                        <span className="block text-xs">Prescription required</span>
+                        <span className="block text-xs">Needs doctor prescription</span>
                       )}
                     </th>
                     <td>
