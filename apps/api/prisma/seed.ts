@@ -70,97 +70,105 @@ async function main() {
   });
   const tenantId = existing?.tenantId ?? randomUUID();
 
-  await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
 
-    const tenant = await tx.tenant.upsert({
-      where: { id: tenantId },
-      create: {
-        id: tenantId,
-        slug: DEMO_TENANT.slug,
-        name: DEMO_TENANT.name,
-        businessType: "RETAIL",
-      },
-      update: { name: DEMO_TENANT.name },
-    });
-
-    await tx.tenantDirectory.upsert({
-      where: { tenantId },
-      create: { tenantId, slug: DEMO_TENANT.slug },
-      update: { slug: DEMO_TENANT.slug },
-    });
-
-    const branches = [];
-    for (const branch of DEMO_BRANCHES) {
-      branches.push(
-        await tx.branch.upsert({
-          where: { tenantId_code: { tenantId: tenant.id, code: branch.code } },
-          create: { tenantId: tenant.id, ...branch },
-          update: {
-            name: branch.name,
-            address: branch.address,
-            phone: branch.phone,
-            isActive: true,
-          },
-          select: { id: true, code: true },
-        }),
-      );
-    }
-
-    const defaults = defaultFeatureFlags(tenant.businessType);
-    for (const key of FEATURE_KEYS) {
-      await tx.featureFlag.upsert({
-        where: { tenantId_key: { tenantId: tenant.id, key } },
-        create: { tenantId: tenant.id, key, enabled: defaults[key], source: "BUSINESS_TYPE" },
-        update: { enabled: defaults[key] },
-      });
-    }
-
-    const passwordHash = hashPassword(DEMO_PASSWORD);
-
-    for (const member of DEMO_USERS) {
-      const user = await tx.user.upsert({
-        where: { tenantId_email: { tenantId: tenant.id, email: member.email } },
+      const tenant = await tx.tenant.upsert({
+        where: { id: tenantId },
         create: {
-          tenantId: tenant.id,
-          email: member.email,
-          fullName: member.fullName,
-          role: member.role,
-          status: "ACTIVE",
-          passwordHash,
+          id: tenantId,
+          slug: DEMO_TENANT.slug,
+          name: DEMO_TENANT.name,
+          businessType: "RETAIL",
         },
-        update: { fullName: member.fullName, role: member.role, status: "ACTIVE" },
-        select: { id: true },
+        update: { name: DEMO_TENANT.name },
       });
 
-      // Owner and manager see every branch through their role; the cashier is
-      // explicitly granted both demo branches so the switcher can be tried.
-      for (const branch of branches) {
-        await tx.userBranchAccess.upsert({
-          where: { userId_branchId: { userId: user.id, branchId: branch.id } },
-          create: { tenantId: tenant.id, userId: user.id, branchId: branch.id },
-          update: {},
+      await tx.tenantDirectory.upsert({
+        where: { tenantId },
+        create: { tenantId, slug: DEMO_TENANT.slug },
+        update: { slug: DEMO_TENANT.slug },
+      });
+
+      const branches = [];
+      for (const branch of DEMO_BRANCHES) {
+        branches.push(
+          await tx.branch.upsert({
+            where: { tenantId_code: { tenantId: tenant.id, code: branch.code } },
+            create: { tenantId: tenant.id, ...branch },
+            update: {
+              name: branch.name,
+              address: branch.address,
+              phone: branch.phone,
+              isActive: true,
+            },
+            select: { id: true, code: true },
+          }),
+        );
+      }
+
+      const defaults = defaultFeatureFlags(tenant.businessType);
+      for (const key of FEATURE_KEYS) {
+        await tx.featureFlag.upsert({
+          where: { tenantId_key: { tenantId: tenant.id, key } },
+          create: { tenantId: tenant.id, key, enabled: defaults[key], source: "BUSINESS_TYPE" },
+          update: { enabled: defaults[key] },
         });
       }
-    }
 
-    await tx.auditLog.create({
-      data: {
-        tenantId: tenant.id,
-        action: "SEED_DEMO_DATA",
-        entityType: "tenant",
-        entityId: tenant.id,
-        after: {
-          slug: tenant.slug,
-          users: DEMO_USERS.length,
-          branches: DEMO_BRANCHES.length,
+      const passwordHash = hashPassword(DEMO_PASSWORD);
+
+      for (const member of DEMO_USERS) {
+        const user = await tx.user.upsert({
+          where: { tenantId_email: { tenantId: tenant.id, email: member.email } },
+          create: {
+            tenantId: tenant.id,
+            email: member.email,
+            fullName: member.fullName,
+            role: member.role,
+            status: "ACTIVE",
+            passwordHash,
+          },
+          update: {
+            fullName: member.fullName,
+            role: member.role,
+            status: "ACTIVE",
+            passwordHash,
+          },
+          select: { id: true },
+        });
+
+        // Owner and manager see every branch through their role; the cashier is
+        // explicitly granted both demo branches so the switcher can be tried.
+        for (const branch of branches) {
+          await tx.userBranchAccess.upsert({
+            where: { userId_branchId: { userId: user.id, branchId: branch.id } },
+            create: { tenantId: tenant.id, userId: user.id, branchId: branch.id },
+            update: {},
+          });
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          tenantId: tenant.id,
+          action: "SEED_DEMO_DATA",
+          entityType: "tenant",
+          entityId: tenant.id,
+          after: {
+            slug: tenant.slug,
+            users: DEMO_USERS.length,
+            branches: DEMO_BRANCHES.length,
+          },
         },
-      },
-    });
+      });
 
-    console.log(`Seeded tenant "${tenant.name}" (${tenant.id}) with ${DEMO_USERS.length} users.`);
-    console.log(`Demo password for every user: ${DEMO_PASSWORD}`);
-  });
+      console.log(`Seeded tenant "${tenant.name}" (${tenant.id}) with ${DEMO_USERS.length} users.`);
+      console.log(`Demo password for every user: ${DEMO_PASSWORD}`);
+    },
+    { timeout: 60_000 },
+  );
 
   await prisma.$disconnect();
 }

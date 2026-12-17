@@ -7,6 +7,7 @@ import { ArrowRightIcon, DatabaseIcon, LayersIcon, UserIcon } from "@/components
 import { buttonClass } from "@/components/ui/button";
 import { memberApi } from "@/lib/api";
 import { catalog, groupKeys, groups, type Page, type References } from "../catalog/data";
+import { DashboardQuickActions } from "./dashboard-quick-actions";
 import { useSession } from "./session";
 import { OverviewPanel } from "./overview";
 
@@ -82,6 +83,7 @@ export function Dashboard() {
   const missing = lists ? groupKeys.filter((key) => !lists[key].length) : [];
   return (
     <div className="space-y-6">
+      <DashboardQuickActions branch={activeBranch?.id} />
       {activeBranch && can("report.view") && (
         <OverviewPanel key={activeBranch.id} branch={activeBranch.id} />
       )}

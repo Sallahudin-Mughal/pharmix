@@ -132,6 +132,12 @@ function Register({ branch, url }: { branch: string; url: string }) {
   const [invoice, setInvoice] = useState<Invoice>();
   const [receiptId, openReceipt] = useState<string>();
   const [panel, show] = useState<"customers" | "shift">();
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const receipt = params.get("receipt");
+    if (receipt) openReceipt(receipt);
+    else if (params.get("view") === "receipts") openReceipt("");
+  }, []);
   const [customerName, setCustomerName] = useState("");
   const scanner = useRef<HTMLInputElement>(null);
   const requestId = useRef("");

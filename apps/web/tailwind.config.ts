@@ -1,8 +1,6 @@
 import type { Config } from "tailwindcss";
 
-// The preset is a plain CJS file so it can be shared with any tool.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const preset = require("@pharmix/ui/tailwind-preset") as Partial<Config>;
+import preset from "@pharmix/ui/tailwind-preset";
 
 const config: Config = {
   presets: [preset as Config],

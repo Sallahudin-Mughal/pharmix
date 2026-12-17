@@ -60,6 +60,16 @@ const medicineName = (medicine: Medicine) =>
 export function Wholesale() {
   const { features, activeBranch } = useSession();
   const [returnsOpen, setReturnsOpen] = useState(false);
+  const [initialSale, setInitialSale] = useState<string>();
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setReturnsOpen(params.get("tab") === "returns");
+    const sale = params.get("sale");
+    if (sale) {
+      setInitialSale(sale);
+      setReturnsOpen(true);
+    }
+  }, []);
   if (!features["wholesale.invoicing"])
     return <Alert tone="danger">Wholesale invoicing is unavailable for your pharmacy.</Alert>;
   if (!activeBranch) return <p>Select a branch to create an invoice.</p>;
@@ -84,7 +94,13 @@ export function Wholesale() {
       <div hidden={returnsOpen}>
         <Workspace key={activeBranch.id} branchId={activeBranch.id} />
       </div>
-      {returnsOpen && <WholesaleReturns key={activeBranch.id} branchId={activeBranch.id} />}
+      {returnsOpen && (
+        <WholesaleReturns
+          key={activeBranch.id}
+          branchId={activeBranch.id}
+          initialSaleId={initialSale}
+        />
+      )}
     </div>
   );
 }

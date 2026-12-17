@@ -41,7 +41,13 @@ type Line = { id: string; label: string; batchNo: string; expiry: string; remain
 const money = (paisa: number) => formatPKR(BigInt(paisa));
 const reasons = { EXPIRED: "Expired", DAMAGED: "Damaged", NEAR_EXPIRY: "Near expiry" };
 
-export function WholesaleReturns({ branchId }: { branchId: string }) {
+export function WholesaleReturns({
+  branchId,
+  initialSaleId,
+}: {
+  branchId: string;
+  initialSaleId?: string;
+}) {
   const path = "/wholesale/" + branchId;
   const { query, term, search } = useLocalSearch();
   const [data, setData] = useState<Data>();
@@ -97,6 +103,10 @@ export function WholesaleReturns({ branchId }: { branchId: string }) {
     setLines(undefined);
     requestId.current = "";
   }
+
+  useEffect(() => {
+    if (initialSaleId) selectInvoice(initialSaleId);
+  }, [initialSaleId]);
 
   async function record(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

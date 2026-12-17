@@ -92,49 +92,34 @@ class Purchasing {
   @Get()
   async list(@Param("branch") branch: string) {
     const branchId = parse(id, branch);
-    const { tenantId } = this.context.require();
-    const snapshot = await this.db.withTenant(
-      tenantId,
-      async (tx) => {
-        check(
-          await tx.branch.findFirst({ where: { id: branchId, isActive: true } }),
-          "Invalid branch",
-        );
-        const where = { branchId };
-        const orderBy = { createdAt: "desc" } as const;
-        return {
-          suppliers: await tx.supplier.findMany({
-            where: { archived: false },
-            orderBy: { name: "asc" },
-          }),
-          orders: await tx.purchaseOrder.findMany({
-            where,
-            orderBy,
-            include: { purchaseOrderItemRows: true },
-          }),
-          receipts: await tx.grn.findMany({ where, orderBy }),
-          batches: await tx.stockBatch.findMany({
-            where: { ...where, item: { isNot: null } },
-            orderBy,
-            include: {
-              item: true,
-              medicine: { select: { brand: true, strength: true, unit: true } },
-            },
-          }),
-          ledger: await tx.ledgerEntry.findMany({
-            where: { ...where, partyType: "SUPPLIER" },
-            orderBy,
-          }),
-          payments: await tx.payment.findMany({
-            where: { ...where, partyType: "SUPPLIER" },
-            include: { paymentAllocationRows: true },
-            orderBy,
-          }),
-        };
-      },
-      { timeout: 15000 },
-    );
-    return toJsonSafe(snapshot);
+    const db = this.db.db;
+    check(await db.branch.findFirst({ where: { id: branchId, isActive: true } }), "Invalid branch");
+    const where = { branchId };
+    const orderBy = { createdAt: "desc" } as const;
+    const [suppliers, orders, receipts, batches, ledger, payments] = await Promise.all([
+      db.supplier.findMany({ where: { archived: false }, orderBy: { name: "asc" } }),
+      db.purchaseOrder.findMany({
+        where,
+        orderBy,
+        include: { purchaseOrderItemRows: true },
+      }),
+      db.grn.findMany({ where, orderBy }),
+      db.stockBatch.findMany({
+        where: { ...where, item: { isNot: null } },
+        orderBy,
+        include: {
+          item: true,
+          medicine: { select: { brand: true, strength: true, unit: true } },
+        },
+      }),
+      db.ledgerEntry.findMany({ where: { ...where, partyType: "SUPPLIER" }, orderBy }),
+      db.payment.findMany({
+        where: { ...where, partyType: "SUPPLIER" },
+        include: { paymentAllocationRows: true },
+        orderBy,
+      }),
+    ]);
+    return toJsonSafe({ suppliers, orders, receipts, batches, ledger, payments });
   }
   @Post()
   write(@Param("branch") branch: string, @Body() body: unknown) {
