@@ -10,11 +10,7 @@ export const metadata: Metadata = {
 
 export default function AcceptInvitePage() {
   return (
-    <AuthShell
-      eyebrow="Team invitation"
-      title="Join your pharmacy"
-      lead="Choose a password to activate your account. The invitation link works once and expires after seven days."
-    >
+    <AuthShell eyebrow="Team invitation" title="Set up your account" lead="">
       <AcceptInviteForm />
     </AuthShell>
   );

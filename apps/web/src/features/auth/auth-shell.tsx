@@ -13,17 +13,16 @@ export interface AuthShellProps {
 export function AuthShell({ eyebrow, title, lead, children, footer }: AuthShellProps) {
   return (
     <div className="entry-ground flex min-h-dvh flex-col">
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6">
+      <header className="mx-auto flex w-full max-w-6xl items-center px-6 py-5 sm:py-6">
         <a href="#main" className="skip-link">
           Skip to content
         </a>
         <BrandLink />
-        <p className="hidden text-small text-charcoal-500 sm:block">Pharmacy management</p>
       </header>
 
       <main
         id="main"
-        className="flex flex-1 items-start justify-center px-4 pb-12 pt-4 sm:items-center sm:pt-0"
+        className="flex flex-1 items-start justify-center px-4 pb-10 pt-2 sm:pb-12 sm:pt-4"
       >
         <div className="w-full max-w-[460px]">
           <div className="mb-6">

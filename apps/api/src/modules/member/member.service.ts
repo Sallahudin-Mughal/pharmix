@@ -22,6 +22,7 @@ export const memberSelect = {
   id: true,
   email: true,
   fullName: true,
+  phone: true,
   role: true,
   status: true,
   lastLoginAt: true,
@@ -36,6 +37,23 @@ export const memberSelect = {
 export interface MemberMeta {
   ip?: string;
   userAgent?: string;
+  origin?: string;
+}
+
+async function replaceBranchAccess(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  userId: string,
+  branchIds: string[],
+) {
+  const valid = await tx.branch.count({ where: { id: { in: branchIds }, isActive: true } });
+  if (valid !== branchIds.length) {
+    throw new BadRequestException("One or more selected branches are not available");
+  }
+  await tx.userBranchAccess.deleteMany({ where: { userId } });
+  await tx.userBranchAccess.createMany({
+    data: branchIds.map((branchId) => ({ tenantId, userId, branchId })),
+  });
 }
 
 @Injectable()
@@ -69,6 +87,19 @@ export class MemberService {
     }
 
     const invite = this.tokens.createInviteToken(tenantId);
+    const configuredOrigin = this.config
+      .get<string>("WEB_ORIGIN", "http://localhost:3000")
+      .split(",")[0]
+      .trim();
+    const development = this.config.get<string>("NODE_ENV") !== "production";
+    const origin =
+      development && meta.origin && /^http:\/\/localhost:(3000|3001)$/.test(meta.origin)
+        ? meta.origin
+        : configuredOrigin;
+    const link = new URL("/accept-invite", origin);
+    link.searchParams.set("token", invite.token);
+    const inviteUrl = link.toString();
+
     // Invited users cannot sign in until they accept; this hash is never shown.
     const lockedPassword = hashPassword(randomBytes(32).toString("hex"));
 
@@ -105,6 +136,7 @@ export class MemberService {
           email,
           passwordHash: lockedPassword,
           fullName: dto.fullName.trim(),
+          phone: dto.phone,
           role: dto.role,
           status: UserStatus.INVITED,
         },
@@ -130,34 +162,32 @@ export class MemberService {
         action: "USER_INVITED",
         entityType: "user",
         entityId: user.id,
-        after: { email, role: dto.role, branches: branchIds.length },
+        after: { email, phone: dto.phone, role: dto.role, branches: branchIds.length },
         ip: meta.ip,
       });
 
-      return { user, branchIds };
+      return user;
     });
-
-    const origin = this.config.get<string>("WEB_ORIGIN") ?? "http://localhost:3000";
-    const link = `${origin}/accept-invite?token=${encodeURIComponent(invite.token)}`;
 
     await this.mail.send({
       to: email,
       subject: "You are invited to Pharmix",
       text: [
-        `Hello ${created.user.fullName},`,
+        `Hello ${created.fullName},`,
         "",
         "You have been invited to join your pharmacy's Pharmix workspace.",
         `Open this link within ${this.config.get<number>("INVITE_TTL_DAYS", 7)} days to set your password:`,
-        link,
+        inviteUrl,
         "",
         "If you were not expecting this invitation, you can ignore this email.",
       ].join("\n"),
     });
 
     return {
-      message: "Invitation sent.",
-      member: created.user,
-      ...(this.config.get<string>("NODE_ENV") !== "production" ? { devToken: invite.token } : {}),
+      message: "Invitation created.",
+      member: created,
+      inviteUrl,
+      ...(development ? { devToken: invite.token } : {}),
     };
   }
 
@@ -165,7 +195,7 @@ export class MemberService {
     const auth = this.context.require();
 
     if (auth.role !== UserRole.OWNER) {
-      throw new ForbiddenException("Only an owner can change roles or suspend accounts");
+      throw new ForbiddenException("Only an owner can edit staff");
     }
     if (dto.role === UserRole.SUPER_ADMIN) {
       throw new BadRequestException("A tenant cannot grant the platform administrator role");
@@ -175,23 +205,44 @@ export class MemberService {
     }
 
     return this.prisma.withTenant(auth.tenantId, async (tx) => {
-      const before = await tx.user.findUnique({ where: { id }, select: memberSelect });
+      await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${auth.tenantId}::uuid FOR UPDATE`;
+      const before = await tx.user.findUnique({
+        where: { id, tenantId: auth.tenantId },
+        select: memberSelect,
+      });
       if (!before) throw new NotFoundException("Staff member not found");
+      if (before.role === UserRole.SUPER_ADMIN)
+        throw new ForbiddenException("Platform accounts cannot be edited here");
+      if (before.status === UserStatus.INVITED && dto.status === UserStatus.ACTIVE) {
+        throw new BadRequestException(
+          "This staff member must accept the invitation to activate their account",
+        );
+      }
 
-      if (before.role === UserRole.OWNER && dto.role && dto.role !== UserRole.OWNER) {
+      const losesOwnerAccess =
+        (dto.role != null && dto.role !== UserRole.OWNER) ||
+        (dto.status != null && dto.status !== UserStatus.ACTIVE);
+      if (
+        before.role === UserRole.OWNER &&
+        before.status === UserStatus.ACTIVE &&
+        losesOwnerAccess
+      ) {
         const owners = await tx.user.count({
-          where: { role: UserRole.OWNER, status: UserStatus.ACTIVE },
+          where: { tenantId: auth.tenantId, role: UserRole.OWNER, status: UserStatus.ACTIVE },
         });
         if (owners <= 1) {
           throw new BadRequestException("A pharmacy needs at least one active owner");
         }
       }
 
+      if (dto.branchIds) await replaceBranchAccess(tx, auth.tenantId, id, dto.branchIds);
+
       const after = await tx.user.update({
-        where: { id },
+        where: { id, tenantId: auth.tenantId },
         data: {
-          ...(dto.role !== undefined ? { role: dto.role } : {}),
-          ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.role != null ? { role: dto.role } : {}),
+          ...(dto.status != null ? { status: dto.status } : {}),
+          ...(dto.fullName != null ? { fullName: dto.fullName } : {}),
         },
         select: memberSelect,
       });
@@ -209,12 +260,51 @@ export class MemberService {
         action: "MEMBER_UPDATED",
         entityType: "user",
         entityId: id,
-        before: { role: before.role, status: before.status },
-        after: { role: after.role, status: after.status },
+        before: {
+          fullName: before.fullName,
+          role: before.role,
+          status: before.status,
+          branches: before.branchAccess.map(({ branch }) => branch.id),
+        },
+        after: {
+          fullName: after.fullName,
+          role: after.role,
+          status: after.status,
+          branches: after.branchAccess.map(({ branch }) => branch.id),
+        },
         ip: meta.ip,
       });
 
       return after;
+    });
+  }
+
+  async remove(id: string, meta: MemberMeta) {
+    const auth = this.context.require();
+    if (auth.role !== UserRole.OWNER)
+      throw new ForbiddenException("Only an owner can delete staff");
+    if (id === auth.userId) throw new BadRequestException("You cannot delete your own account");
+
+    await this.prisma.withTenant(auth.tenantId, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${auth.tenantId}::uuid FOR UPDATE`;
+      const staff = await tx.user.findUnique({
+        where: { id, tenantId: auth.tenantId },
+        select: { fullName: true, email: true, role: true, status: true },
+      });
+      if (!staff) throw new NotFoundException("Staff member not found");
+      if (staff.role === UserRole.OWNER || staff.role === UserRole.SUPER_ADMIN) {
+        throw new ForbiddenException("Owner and platform accounts cannot be deleted here");
+      }
+      await tx.user.delete({ where: { id, tenantId: auth.tenantId }, select: { id: true } });
+      await this.audit.record(tx, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: "MEMBER_DELETED",
+        entityType: "user",
+        entityId: id,
+        before: staff,
+        ip: meta.ip,
+      });
     });
   }
 
@@ -225,17 +315,7 @@ export class MemberService {
       const user = await tx.user.findUnique({ where: { id }, select: { id: true } });
       if (!user) throw new NotFoundException("Staff member not found");
 
-      const valid = await tx.branch.count({
-        where: { id: { in: dto.branchIds }, isActive: true },
-      });
-      if (valid !== dto.branchIds.length) {
-        throw new BadRequestException("One or more selected branches are not available");
-      }
-
-      await tx.userBranchAccess.deleteMany({ where: { userId: id } });
-      await tx.userBranchAccess.createMany({
-        data: dto.branchIds.map((branchId) => ({ tenantId: auth.tenantId, userId: id, branchId })),
-      });
+      await replaceBranchAccess(tx, auth.tenantId, id, dto.branchIds);
 
       await this.audit.record(tx, {
         tenantId: auth.tenantId,

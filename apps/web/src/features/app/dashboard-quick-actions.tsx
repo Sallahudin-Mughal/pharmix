@@ -89,61 +89,62 @@ export function DashboardQuickActions({ branch }: { branch?: string }) {
   };
 
   return (
-    <section className="surface p-4" aria-label="Dashboard quick actions">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href={wholesale ? "/app/wholesale" : "/app/pos?view=receipts"}
-            className={buttonClass("primary", "sm")}
-          >
-            Invoices <ArrowRightIcon className="size-4" />
-          </Link>
-          <Link
-            href={wholesale ? "/app/wholesale?tab=returns" : "/app/pos?view=receipts"}
-            className={buttonClass("mist", "sm")}
-          >
-            Returns <ArrowRightIcon className="size-4" />
-          </Link>
-        </div>
-        <div className="relative min-w-[240px] flex-1">
-          <SearchField
-            aria-label="Search invoices by number"
-            placeholder="Search invoice number…"
-            maxLength={100}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onFocus={() => {
-              clearTimeout(blurTimer.current);
-              setFocused(true);
-            }}
-            onBlur={() => {
-              blurTimer.current = setTimeout(() => setFocused(false), 120);
-            }}
-            hint={loading ? "…" : undefined}
-          />
-          {focused && (query || rows.length > 0) && (
-            <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-lg border border-line-soft bg-white p-1 shadow-lg">
-              {error ? <li className="px-3 py-2 text-small text-danger-500">{error}</li> : null}
-              {rows.map((row) => (
-                <li key={row.id}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-full justify-between"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => open(row.id)}
-                  >
-                    <span className="font-semibold">{row.number}</span>
-                    <span className="text-small text-charcoal-500">{row.detail}</span>
-                  </Button>
-                </li>
-              ))}
-              {!error && !rows.length && !loading ? (
-                <li className="px-3 py-2 text-small text-charcoal-500">No invoices found.</li>
-              ) : null}
-            </ul>
-          )}
-        </div>
+    <section
+      className="flex flex-wrap items-center justify-end gap-2"
+      aria-label="Dashboard quick actions"
+    >
+      <div className="flex items-center gap-2">
+        <Link
+          href={wholesale ? "/app/wholesale" : "/app/pos?view=receipts"}
+          className={buttonClass("primary", "sm")}
+        >
+          Invoices <ArrowRightIcon className="size-4" />
+        </Link>
+        <Link
+          href={wholesale ? "/app/wholesale?tab=returns" : "/app/pos?view=receipts"}
+          className={buttonClass("mist", "sm")}
+        >
+          Returns <ArrowRightIcon className="size-4" />
+        </Link>
+      </div>
+      <div className="relative w-full min-w-0 [--search-height:2.25rem] sm:w-64">
+        <SearchField
+          aria-label="Search invoices by number"
+          placeholder="Search invoice number…"
+          maxLength={100}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onFocus={() => {
+            clearTimeout(blurTimer.current);
+            setFocused(true);
+          }}
+          onBlur={() => {
+            blurTimer.current = setTimeout(() => setFocused(false), 120);
+          }}
+          hint={loading ? "…" : undefined}
+        />
+        {focused && (query || rows.length > 0) && (
+          <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-lg border border-line-soft bg-white p-1 shadow-lg">
+            {error ? <li className="px-3 py-2 text-small text-danger-500">{error}</li> : null}
+            {rows.map((row) => (
+              <li key={row.id}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full justify-between"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => open(row.id)}
+                >
+                  <span className="font-semibold">{row.number}</span>
+                  <span className="text-small text-charcoal-500">{row.detail}</span>
+                </Button>
+              </li>
+            ))}
+            {!error && !rows.length && !loading ? (
+              <li className="px-3 py-2 text-small text-charcoal-500">No invoices found.</li>
+            ) : null}
+          </ul>
+        )}
       </div>
     </section>
   );

@@ -157,6 +157,9 @@ describe("Phase 3 branches, roles and numbering", () => {
       .expect(201);
 
     expect(invited.body.devToken).toMatch(/^i1\./);
+    const inviteUrl = new URL(invited.body.inviteUrl);
+    expect(inviteUrl.pathname).toBe("/accept-invite");
+    expect(inviteUrl.searchParams.get("token")).toBe(invited.body.devToken);
 
     await request(http as never)
       .post("/api/v1/auth/accept-invite")
@@ -196,6 +199,52 @@ describe("Phase 3 branches, roles and numbering", () => {
       .post("/api/v1/document-sequences/next")
       .send({ branchId: mainBranchId, docType: "SALE" })
       .expect(403);
+  });
+
+  it("edits staff and invalidates outstanding invitations and sessions on removal", async () => {
+    const ownerAgent = agent();
+    await ownerAgent
+      .post("/api/v1/auth/login")
+      .send({ slug: owner.slug, email: owner.email, password: owner.password })
+      .expect(200);
+
+    const inviteStaff = (name: string) =>
+      ownerAgent
+        .post("/api/v1/tenant/members/invite")
+        .send({
+          email: `${name}-${suffix}@pharmix.test`,
+          fullName: name,
+          role: "CASHIER",
+          branchIds: [mainBranchId],
+        })
+        .expect(201);
+
+    const pending = await inviteStaff("pending");
+    const pendingPath = `/api/v1/tenant/members/${pending.body.member.id}`;
+    const edited = await ownerAgent
+      .patch(pendingPath)
+      .send({ fullName: "Updated Name", role: "PHARMACIST" })
+      .expect(200);
+    expect(edited.body).toMatchObject({
+      fullName: "Updated Name",
+      role: "PHARMACIST",
+      status: "INVITED",
+    });
+    await ownerAgent.delete(pendingPath).expect(204);
+    await agent()
+      .post("/api/v1/auth/accept-invite")
+      .send({ token: pending.body.devToken, password: cashier.password })
+      .expect(400);
+
+    const active = await inviteStaff("active");
+    const staffAgent = agent();
+    await staffAgent
+      .post("/api/v1/auth/accept-invite")
+      .send({ token: active.body.devToken, password: cashier.password })
+      .expect(200);
+    await staffAgent.get("/api/v1/branches").expect(200);
+    await ownerAgent.delete(`/api/v1/tenant/members/${active.body.member.id}`).expect(204);
+    await staffAgent.get("/api/v1/branches").expect(401);
   });
 
   it("allocates 100 parallel document numbers with no duplicates", async () => {

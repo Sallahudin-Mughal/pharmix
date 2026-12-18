@@ -124,6 +124,15 @@ export class CatalogService {
           units: { orderBy: { factor: "asc" } },
         },
       });
+      const batchRows = rows.length
+        ? await tx.stockBatch.findMany({
+            where: { medicineId: { in: rows.map((row) => row.id) } },
+            orderBy: { createdAt: "desc" },
+            distinct: ["medicineId"],
+            select: { medicineId: true, batchNo: true },
+          })
+        : [];
+      const batchByMedicine = new Map(batchRows.map((row) => [row.medicineId, row.batchNo]));
       const items = rows.map((row) => ({
         id: row.id,
         globalId: row.globalId,
@@ -141,6 +150,7 @@ export class CatalogService {
         }),
         unit: row.unit,
         barcode: row.barcode,
+        batchNo: batchByMedicine.get(row.id) ?? null,
         schedule: row.schedule,
         hsCode: row.hsCode,
         controlled: row.controlled,

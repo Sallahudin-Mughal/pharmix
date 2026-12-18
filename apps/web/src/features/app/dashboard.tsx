@@ -83,25 +83,25 @@ export function Dashboard() {
   const missing = lists ? groupKeys.filter((key) => !lists[key].length) : [];
   return (
     <div className="space-y-6">
-      <DashboardQuickActions branch={activeBranch?.id} />
-      {activeBranch && can("report.view") && (
-        <OverviewPanel key={activeBranch.id} branch={activeBranch.id} />
-      )}
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          {activeBranch && can("report.view") ? (
-            <h2 className="text-h3 font-bold">Workspace</h2>
-          ) : (
-            <h1 className="text-h1 font-extrabold text-charcoal-900">Dashboard</h1>
-          )}
-          <p className="mt-1 text-small text-charcoal-600">{tenant?.name} · Pharmacy overview</p>
+        <div className="min-w-0">
+          <h1 className="text-h1 font-extrabold text-charcoal-900">Dashboard</h1>
+          <p className="mt-1 text-small text-charcoal-600">
+            {tenant?.name} · {activeBranch?.name ?? "Pharmacy overview"}
+          </p>
         </div>
-        {medicines && (
+        <DashboardQuickActions branch={activeBranch?.id} />
+      </header>
+      {activeBranch && can("report.view") && (
+        <OverviewPanel key={activeBranch.id} branch={activeBranch.id} hideTitle />
+      )}
+      {medicines && (
+        <header className="flex justify-end">
           <Link href="/app/catalog" className={buttonClass("primary", "md")}>
             Medicine catalog <ArrowRightIcon className="size-4" />
           </Link>
-        )}
-      </header>
+        </header>
+      )}
       {((medicines && (page === null || lists === null)) || (staff && team === null)) && (
         <p role="alert">
           Some dashboard data is unavailable.{" "}

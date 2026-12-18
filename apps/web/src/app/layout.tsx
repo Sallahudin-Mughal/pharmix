@@ -14,6 +14,7 @@ export const metadata: Metadata = {
     "Manage pharmacy sales, inventory and supplier accounts across branches in Pakistan.",
   other: { "page-type": "software", "site-kind": "software" },
   applicationName: "Pharmix",
+  icons: { icon: [{ url: "/brand/pharmix-mark.svg", type: "image/svg+xml", sizes: "any" }] },
 };
 
 export const viewport: Viewport = {

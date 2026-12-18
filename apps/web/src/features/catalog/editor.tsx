@@ -19,8 +19,8 @@ const fields = {
   brand: "Brand",
   generic: "Generic name",
   formula: "Formula / Salt name",
-  form: "Dosage form",
-  strength: "Strength",
+  form: "Form (Tablet/Syrup/etc.)",
+  strength: "Dose / Strength",
   unit: "Base unit (smallest,  Pack)",
   buyingPrice: "Buying price per base unit / pack (PKR)",
   price: "Selling price per base unit / pack (PKR)",
@@ -30,7 +30,7 @@ const placeholders: Partial<Record<keyof typeof fields, string>> = {
   generic: " Paracetamol",
   formula: " Paracetamol 500mg / Amoxicillin + Clavulanic Acid",
   form: " Tablet / Syrup / Injection",
-  strength: " 500mg / 5ml",
+  strength: " 500mg / 5ml / 10ml",
   unit: " Pack / Tablet / Bottle",
   buyingPrice: " 120.00",
   price: " 150.00",
@@ -271,11 +271,7 @@ export function Editor({
                 Cancel
               </Button>
               <Button disabled={locked || !!missing.length} onClick={submit}>
-                {locked
-                  ? "Savingâ€¦"
-                  : multiple
-                    ? "Save all (" + rows.length + ")"
-                    : "Save medicine"}
+                {locked ? "Saving…" : multiple ? "Save all (" + rows.length + ")" : "Save medicine"}
               </Button>
             </div>
           </footer>

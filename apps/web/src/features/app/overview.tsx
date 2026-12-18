@@ -204,7 +204,13 @@ function Trend({ data }: { data: Overview }) {
   );
 }
 
-export function OverviewPanel({ branch }: { branch: string }) {
+export function OverviewPanel({
+  branch,
+  hideTitle = false,
+}: {
+  branch: string;
+  hideTitle?: boolean;
+}) {
   const { activeBranch, tenant } = useSession();
   const [data, set] = useState<Overview>();
   const [error, fail] = useState("");
@@ -238,13 +244,15 @@ export function OverviewPanel({ branch }: { branch: string }) {
   const difference = (n: number) => (n > 0 ? "+" : "") + money(n) + " vs yesterday";
   return (
     <div className={`space-y-5 ${styles.dashboard}`}>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-h1 font-extrabold">Dashboard</h1>
-          <p className="text-small text-charcoal-600">
-            {tenant?.name} · {activeBranch?.name} {data && "· " + data.today}
-          </p>
-        </div>
+      <header className="flex flex-wrap items-center justify-end gap-3">
+        {!hideTitle && (
+          <div className="mr-auto">
+            <h1 className="text-h1 font-extrabold">Dashboard</h1>
+            <p className="text-small text-charcoal-600">
+              {tenant?.name} · {activeBranch?.name} {data && "· " + data.today}
+            </p>
+          </div>
+        )}
         <div className="flex gap-2">
           <Button variant="mist" size="sm" onClick={() => refresh((v) => v + 1)}>
             Refresh

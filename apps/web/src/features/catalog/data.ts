@@ -1,4 +1,4 @@
-import { request } from "@/lib/api";
+﻿import { request } from "@/lib/api";
 
 export const groups = {
   manufacturer: "Manufacturer",
@@ -25,6 +25,7 @@ export type Medicine = {
   form: string;
   strength: string;
   barcode?: string | null;
+  batchNo?: string | null;
   manufacturer: string;
   category?: string;
   taxCategory?: string;

@@ -155,12 +155,11 @@ export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
                   <Field name="expiry" label="Expiry" type="date" required />
                   <Field
                     name="bonus"
-                    label="Bonus cartons"
+                    label="Bonus cartons (optional)"
                     type="number"
                     min={0}
                     max={100000}
                     defaultValue={0}
-                    required
                   />
                   <Field name="mrp" label="MRP per carton (Rs)" required inputMode="decimal" />
                   <Field

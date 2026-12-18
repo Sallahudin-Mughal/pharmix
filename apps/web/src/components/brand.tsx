@@ -1,30 +1,26 @@
+import Image from "next/image";
 import Link from "next/link";
 
 export function BrandMark({ className = "size-8" }: { className?: string }) {
   return (
-    <span
-      className={`flex items-center justify-center rounded-[10px] bg-cobalt-glow shadow-cobalt ${className}`}
-      aria-hidden="true"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        className="size-4 text-white"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2.4}
-        strokeLinecap="round"
-      >
-        <path d="M12 6v12M6 12h12" />
-      </svg>
-    </span>
+    <Image src="/brand/pharmix-mark.svg" alt="" width={32} height={32} className={className} />
   );
 }
 
-export function BrandLink({ href = "/" }: { href?: string }) {
+export function BrandLink({ href = "/", iconOnly = false }: { href?: string; iconOnly?: boolean }) {
   return (
-    <Link href={href} className="flex items-center gap-2.5">
-      <BrandMark />
-      <span className="text-[17px] font-bold tracking-tight text-charcoal-900">Pharmix</span>
+    <Link href={href} aria-label="Pharmix" className="inline-flex shrink-0 items-center">
+      {iconOnly ? (
+        <BrandMark />
+      ) : (
+        <Image
+          src="/brand/pharmix-logo.svg"
+          alt=""
+          width={136}
+          height={32}
+          className="h-8 w-auto"
+        />
+      )}
     </Link>
   );
 }

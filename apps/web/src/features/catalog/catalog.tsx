@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { confirmMedicineDeletion, success } from "@/lib/notifications";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -250,8 +250,8 @@ function MedicineDetails({
     ["Generic name", item.generic],
     ["Formula / Salt", item.formula],
     ["Manufacturer", item.manufacturer],
-    ["Dosage form", item.form],
-    ["Strength", item.strength],
+    ["Form", item.form],
+    ["Dose / Strength", item.strength],
   ];
   if (!shared) {
     details.push(
@@ -354,7 +354,7 @@ function MedicineTable({
       "Brand",
       "Generic",
       "Form",
-      "Strength",
+      "Dose / Strength",
       "Manufacturer",
       ...(shared ? [] : ["Category", "Unit", "Selling price (Rs)"]),
       ...(showBuyingPrice ? ["Buying price (Rs)"] : []),
@@ -419,9 +419,9 @@ function MedicineTable({
                 </span>
               </th>
               <th scope="col">
-                Dosage form
+                Form
                 <span className="block text-[11px] font-medium tracking-normal text-charcoal-600">
-                  Strength
+                  Dose / Strength
                 </span>
               </th>
               <th scope="col">Manufacturer</th>
@@ -433,7 +433,7 @@ function MedicineTable({
                   </span>
                 </th>
               )}
-              <th scope="col">Barcode</th>
+              <th scope="col">Batch no.</th>
               {!shared && (
                 <th scope="col" className="text-right">
                   Selling price
@@ -469,7 +469,7 @@ function MedicineTable({
             ) : (
               rows.map((r, i) => {
                 const action =
-                  (shared ? "Add to pharmacy" : "Edit") + " · " + r.brand + " " + r.strength;
+                  (shared ? "Add to pharmacy" : "Edit") + " Â· " + r.brand + " " + r.strength;
                 return (
                   <tr key={r.id} className="group hover:bg-cobalt-50 [overflow-wrap:anywhere]">
                     <td>
@@ -613,7 +613,7 @@ function MedicineTable({
         <span role="status" className="whitespace-nowrap tabular-nums text-charcoal-600">
           {page
             ? total
-              ? "Showing " + (offset + 1) + "–" + (offset + rows.length) + " of " + total
+              ? `Showing ${offset + 1}–${offset + rows.length} of ${total}`
               : "0 medicines"
             : ""}
         </span>

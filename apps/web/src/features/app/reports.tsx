@@ -65,13 +65,13 @@ const labels: Record<string, string> = {
 };
 const cash = (k: string) => k.endsWith("Paisa");
 const display = (k: string, value: Row[string]) =>
-  cash(k) && typeof value === "number" ? formatPKR(BigInt(value)) : (value ?? "â€”");
+  cash(k) && typeof value === "number" ? formatPKR(BigInt(value)) : (value ?? "—");
 const dateKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const tips: Partial<Record<Kind, string>> = {
   profit:
     "After discounts and returns, excluding tax and bill rounding. Cost comes from each original sale line.",
   purchases: "Receipts and purchase returns by posting date.",
-  stock: "Current positive stock, including expired batches, valued at each batchâ€™s pack cost.",
+  stock: "Current positive stock, including expired batches, valued at each batch’s pack cost.",
   expiry:
     "Expired stock and batches expiring within the selected number of days. Zero means today.",
   low: "Available unexpired, reconciled stock at or below the reorder level.",
@@ -108,7 +108,7 @@ export function Reports() {
   const branch = activeBranch?.id;
   const invalid = inventory
     ? windowed && (!Number.isInteger(+days) || +days < 1 || +days > 3650)
-      ? "Enter 1â€“3650 days."
+      ? "Enter 1–3650 days."
       : ""
     : !from || !to || from > to
       ? "Choose a valid date range."
@@ -371,7 +371,7 @@ export function Reports() {
           {pages > 1 && (
             <nav aria-label="Report pages" className="ml-auto flex items-center gap-2">
               <Button variant="mist" size="sm" disabled={!page} onClick={() => setPage(page - 1)}>
-                â€¹
+                ‹
               </Button>
               <select
                 aria-label="Page"
@@ -391,7 +391,7 @@ export function Reports() {
                 disabled={page + 1 >= pages}
                 onClick={() => setPage(page + 1)}
               >
-                â€º
+                ›
               </Button>
             </nav>
           )}

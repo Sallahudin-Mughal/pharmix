@@ -33,6 +33,13 @@ export const PencilIcon = (props: IconProps) => (
   </Svg>
 );
 
+export const CopyIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2" />
+  </Svg>
+);
+
 export const PlusIcon = (props: IconProps) => (
   <Svg strokeWidth={2} {...props}>
     <path d="M4 12h16M12 4v16" />

@@ -21,13 +21,17 @@ async function bootstrap() {
   // Auth cookies are httpOnly; the web app never reads them from JavaScript.
   app.use(cookieParser());
 
-  app.enableCors({
-    origin: (config.get<string>("WEB_ORIGIN") ?? "http://localhost:3000")
+  const webOrigins = new Set(
+    (config.get<string>("WEB_ORIGIN") ?? "http://localhost:3000")
       .split(",")
       .map((origin) => origin.trim())
       .filter(Boolean),
-    credentials: true,
-  });
+  );
+  if (config.get<string>("NODE_ENV") === "development" && webOrigins.has("http://localhost:3000")) {
+    webOrigins.add("http://localhost:3001");
+  }
+
+  app.enableCors({ origin: [...webOrigins], credentials: true });
 
   app.useGlobalPipes(
     new ValidationPipe({

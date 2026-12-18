@@ -323,6 +323,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className={collapsed ? "lg:hidden" : undefined} onClick={() => setDrawer(false)}>
             <BrandLink href="/app" />
           </div>
+          {collapsed && (
+            <div className="hidden lg:block">
+              <BrandLink href="/app" iconOnly />
+            </div>
+          )}
           <button
             ref={closer}
             aria-label="Close sidebar"

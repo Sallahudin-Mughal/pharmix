@@ -1,4 +1,17 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Req,
+} from "@nestjs/common";
 import type { Request } from "express";
 
 import { RequirePermissions } from "../../common/auth/decorators";
@@ -17,17 +30,29 @@ export class MemberController {
 
   @RequirePermissions("member.invite")
   @Post("invite")
+  @Header("Cache-Control", "no-store")
   async invite(@Body() dto: InviteMemberDto, @Req() request: Request) {
-    return this.members.invite(dto, { ip: request.ip, userAgent: request.headers["user-agent"] });
+    return this.members.invite(dto, { ip: request.ip, origin: request.headers.origin });
   }
 
   @RequirePermissions("member.manage")
   @Patch(":id")
-  async update(@Param("id") id: string, @Body() dto: UpdateMemberDto, @Req() request: Request) {
+  async update(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: UpdateMemberDto,
+    @Req() request: Request,
+  ) {
     return this.members.update(id, dto, {
       ip: request.ip,
       userAgent: request.headers["user-agent"],
     });
+  }
+
+  @RequirePermissions("member.manage")
+  @Delete(":id")
+  @HttpCode(204)
+  async remove(@Param("id", ParseUUIDPipe) id: string, @Req() request: Request) {
+    await this.members.remove(id, { ip: request.ip });
   }
 
   @RequirePermissions("member.manage")

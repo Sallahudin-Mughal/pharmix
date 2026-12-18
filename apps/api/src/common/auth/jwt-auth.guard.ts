@@ -31,7 +31,17 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException("Authentication required");
     }
 
-    await assertActive(this.db.raw, request.auth.tenantId);
+    const { tenantId, userId, role } = request.auth;
+    await this.db.withTenant(tenantId, async (tx) => {
+      await assertActive(tx, tenantId);
+      const user = await tx.user.findUnique({
+        where: { id: userId, tenantId },
+        select: { status: true, role: true },
+      });
+      if (user?.status !== "ACTIVE" || user.role !== role) {
+        throw new UnauthorizedException("Session is no longer valid");
+      }
+    });
     return true;
   }
 }

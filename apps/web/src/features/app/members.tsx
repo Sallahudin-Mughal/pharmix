@@ -1,13 +1,32 @@
 "use client";
+
 import { success } from "@/lib/notifications";
 
-import { useCallback, useEffect, useState } from "react";
-
-import { Alert } from "@/components/ui/alert";
-import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Field } from "@/components/ui/field";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Avatar } from "@astryxdesign/core/Avatar";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
+import { FormLayout } from "@astryxdesign/core/FormLayout";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { pixel, proportional, Table, type TableColumn } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { InternationalizationProvider } from "@astryxdesign/core/i18n";
+import { Theme } from "@astryxdesign/core/theme";
+import { Token } from "@astryxdesign/core/Token";
+import "@astryxdesign/core/reset.css";
+import "@astryxdesign/core/astryx.css";
+import { defaultThemeSlug, themes } from "@/astryx-themes";
+import { Button as ActionButton, buttonClass } from "@/components/ui/button";
+import { CopyIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import { SearchField, useLocalSearch } from "@/components/ui/search-field";
+import { Panel } from "@/features/customer/panel";
 import {
   messageOf,
   memberApi,
@@ -15,14 +34,51 @@ import {
   type Member,
   type RoleInfo,
   type UserRole,
+  type UserStatus,
 } from "@/lib/api";
 import { useSession } from "./session";
-import { initials, ROLE_LABEL } from "./staff";
+import { ROLE_LABEL } from "./staff";
 
-const ROLE_TONE: Record<string, "cobalt" | "success" | "neutral"> = {
-  OWNER: "cobalt",
-  MANAGER: "success",
+const FALLBACK_ROLES: UserRole[] = [
+  "OWNER",
+  "MANAGER",
+  "CASHIER",
+  "PHARMACIST",
+  "SALESMAN",
+  "DELIVERY",
+];
+
+const ROLE_COLOR: Record<UserRole, "blue" | "green" | "gray"> = {
+  OWNER: "blue",
+  MANAGER: "green",
+  PHARMACIST: "gray",
+  CASHIER: "gray",
+  SALESMAN: "gray",
+  DELIVERY: "gray",
+  SUPER_ADMIN: "blue",
 };
+
+const STATUS_LABEL: Record<UserStatus, string> = {
+  ACTIVE: "Active",
+  INVITED: "Invited",
+  SUSPENDED: "Suspended",
+};
+
+const STATUS_COLOR: Record<UserStatus, "green" | "yellow" | "red"> = {
+  ACTIVE: "green",
+  INVITED: "yellow",
+  SUSPENDED: "red",
+};
+
+const STATUS_OPTIONS = [
+  { label: "All statuses", value: "all" },
+  { label: "Active", value: "ACTIVE" },
+  { label: "Invited", value: "INVITED" },
+  { label: "Suspended", value: "SUSPENDED" },
+];
+
+const controlClass =
+  "rounded-md !border !border-line-strong !bg-white focus-within:!border-cobalt-500";
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-PK", {
   day: "2-digit",
@@ -36,11 +92,22 @@ function formatDate(value: string | null): string {
   return Number.isNaN(date.getTime()) ? "Never" : DATE_FORMAT.format(date);
 }
 
+type MemberRow = Member & Record<string, unknown>;
+type StaffDialog = { kind: "invite" } | { kind: "edit" | "delete"; member: Member };
+type BranchOption = { id: string; code: string; name: string };
+type RoleOption = { label: string; value: UserRole };
+
+const iconButtonClass =
+  "inline-flex size-9 shrink-0 items-center justify-center rounded-md transition [-webkit-tap-highlight-color:transparent] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt-500";
+
 export function Members() {
   const { user, can, branches } = useSession();
   const [members, setMembers] = useState<Member[] | null>(null);
   const [roles, setRoles] = useState<RoleInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const search = useLocalSearch();
+  const [status, setStatus] = useState("all");
+  const [dialog, setDialog] = useState<StaffDialog | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -61,321 +128,589 @@ export function Members() {
   }, [load]);
 
   const isOwner = user?.role === "OWNER";
+  const canInvite = can("member.invite");
+  const canManage = isOwner && can("member.manage");
+
+  const roleOptions = (roles.length > 0 ? roles.map((role) => role.role) : FALLBACK_ROLES)
+    .filter((role) => role !== "SUPER_ADMIN")
+    .map((role) => ({ label: ROLE_LABEL[role] ?? role, value: role }));
+
+  const closeDialog = () => setDialog(null);
+  const staffChanged = (message: string) => {
+    success(message);
+    void load();
+  };
+
+  const rows: MemberRow[] = (members ?? [])
+    .filter(
+      (member) =>
+        (status === "all" || member.status === status) &&
+        `${member.fullName} ${member.email}`.toLowerCase().includes(search.term),
+    )
+    .map((member) => ({ ...member }));
+
+  const columns: TableColumn<MemberRow>[] = [
+    {
+      key: "member",
+      header: "Member",
+      width: proportional(1, { minWidth: 180 }),
+      renderCell: (member) => (
+        <HStack gap={2} wrap="nowrap">
+          <Avatar name={member.fullName} size={32} shape="circle" />
+          <VStack gap={0}>
+            <HStack gap={1} vAlign="center" wrap="wrap">
+              <Text weight="semibold" wordBreak="break-word">
+                {member.fullName}
+              </Text>
+              {member.id === user?.id ? <Token label="You" size="sm" color="gray" /> : null}
+            </HStack>
+            <Text type="supporting" color="secondary" wordBreak="break-all">
+              {member.email}
+            </Text>
+          </VStack>
+        </HStack>
+      ),
+    },
+    {
+      key: "role",
+      header: "Role",
+      width: pixel(150),
+      renderCell: (member) => (
+        <Token
+          label={ROLE_LABEL[member.role] ?? member.role}
+          size="sm"
+          color={ROLE_COLOR[member.role]}
+        />
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      width: pixel(108),
+      renderCell: (member) => (
+        <Token label={STATUS_LABEL[member.status]} size="sm" color={STATUS_COLOR[member.status]} />
+      ),
+    },
+    {
+      key: "branches",
+      header: "Branches",
+      width: pixel(108),
+      renderCell: (member) =>
+        member.branchAccess && member.branchAccess.length > 0 ? (
+          <HStack gap={1} wrap="wrap">
+            {member.branchAccess.map(({ branch }) => (
+              <Token key={branch.id} label={branch.code} size="sm" color="gray" />
+            ))}
+          </HStack>
+        ) : (
+          <Text type="supporting" color="secondary">
+            All branches
+          </Text>
+        ),
+    },
+    {
+      key: "lastLoginAt",
+      header: "Last sign-in",
+      width: pixel(104),
+      renderCell: (member) => (
+        <Text type="supporting" color="secondary" hasTabularNumbers>
+          {formatDate(member.lastLoginAt)}
+        </Text>
+      ),
+    },
+  ];
+
+  if (canManage) {
+    columns.push({
+      key: "actions",
+      header: "Actions",
+      width: pixel(108),
+      renderCell: (member) =>
+        member.id !== user?.id && member.role !== "SUPER_ADMIN" ? (
+          <HStack gap={1} wrap="nowrap">
+            <button
+              type="button"
+              aria-label={`Edit ${member.fullName}`}
+              title="Edit staff"
+              className={`${iconButtonClass} bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-100`}
+              onClick={() => setDialog({ kind: "edit", member })}
+            >
+              <PencilIcon width={16} height={16} />
+            </button>
+            {member.role !== "OWNER" && (
+              <button
+                type="button"
+                aria-label={`Delete ${member.fullName}`}
+                title="Delete staff"
+                className={`${iconButtonClass} bg-red-50 text-red-700 hover:bg-red-100`}
+                onClick={() => setDialog({ kind: "delete", member })}
+              >
+                <TrashIcon width={16} height={16} />
+              </button>
+            )}
+          </HStack>
+        ) : null,
+    });
+  }
 
   return (
-    <div className="space-y-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow">Team</p>
-          <h1 className="mt-2 text-h1 font-extrabold text-charcoal-900">Staff &amp; access</h1>
-          <p className="mt-2 max-w-xl text-body text-charcoal-600">
-            Everyone here belongs to this pharmacy. Roles decide which screens and actions are
-            available; branch access decides where they can work.
-          </p>
-        </div>
-        {members !== null && <Badge tone="neutral">{members.length} accounts</Badge>}
-      </header>
-
-      {error ? <Alert tone="danger">{error}</Alert> : null}
-
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.25fr_0.75fr]">
-        <section className="surface overflow-hidden">
-          <div className="hidden grid-cols-[1.5fr_0.9fr_0.9fr_1fr] gap-4 border-b border-line-soft bg-ivory-50 px-5 py-3 sm:grid">
-            <span className="eyebrow">Member</span>
-            <span className="eyebrow">Role</span>
-            <span className="eyebrow">Branches</span>
-            <span className="eyebrow">Last sign-in</span>
-          </div>
-
-          {members === null && !error ? (
-            <LoadingRegion label="Loading members">
-              <div className="divide-y divide-line-soft">
-                {[0, 1, 2, 3].map((row) => (
-                  <div
-                    key={row}
-                    className="grid grid-cols-1 items-center gap-4 px-5 py-4 sm:grid-cols-[1.5fr_0.9fr_0.9fr_1fr]"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <Skeleton className="size-9 shrink-0 rounded-full" />
-                      <Skeleton className="h-3.5 w-28 max-w-full" />
-                    </div>
-                    <Skeleton className="hidden h-5 w-3/5 rounded-full sm:block" />
-                    <Skeleton className="hidden h-3 w-3/4 sm:block" />
-                    <Skeleton className="hidden h-3 w-2/3 sm:block" />
-                  </div>
-                ))}
-              </div>
-            </LoadingRegion>
-          ) : null}
-
-          <ul className="divide-y divide-line-soft">
-            {(members ?? []).map((member) => (
-              <li
-                key={member.id}
-                className="grid gap-3 px-5 py-4 sm:grid-cols-[1.5fr_0.9fr_0.9fr_1fr] sm:items-center sm:gap-4"
+    <Theme theme={themes[defaultThemeSlug]}>
+      <VStack gap={5}>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <VStack gap={1}>
+            <Text type="label" color="secondary" weight="semibold">
+              Team
+            </Text>
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <Heading
+                level={1}
+                type="display-2"
+                weight="bold"
+                className="!text-h1 !font-extrabold tracking-tight"
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span
-                    className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-ivory-200 text-[12px] font-bold text-charcoal-700"
-                    aria-hidden="true"
-                  >
-                    {initials(member.fullName)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[15px] font-semibold text-charcoal-900 [overflow-wrap:anywhere]">
-                      {member.fullName}
-                      {member.id === user?.id ? (
-                        <span className="ml-2 text-[11px] font-medium text-charcoal-500">you</span>
-                      ) : null}
-                    </p>
-                    <p className="text-[12px] text-charcoal-500 [overflow-wrap:anywhere]">
-                      {member.email}
-                    </p>
-                  </div>
-                </div>
+                Staff &amp; access
+              </Heading>
+              {members !== null ? (
+                <Badge label={`${members.length} accounts`} variant="neutral" />
+              ) : null}
+            </HStack>
+            <Text as="p" color="secondary" className="max-w-prose text-body text-charcoal-600">
+              Manage staff roles and see which branches each teammate can access.
+              {!canInvite && !canManage && " Your role has view-only access."}
+            </Text>
+          </VStack>
+          {canInvite && (
+            <ActionButton
+              leadingIcon={<PlusIcon width={18} height={18} />}
+              onClick={() => setDialog({ kind: "invite" })}
+            >
+              Invite staff
+            </ActionButton>
+          )}
+        </header>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {isOwner && member.id !== user?.id ? (
-                    <select
-                      aria-label={`Role for ${member.fullName}`}
-                      value={member.role}
-                      onChange={async (event) => {
-                        const role = event.target.value as UserRole;
-                        setError(null);
+        {error ? (
+          <Banner
+            status="error"
+            title="Staff update needed"
+            description={error}
+            container="section"
+            isDismissable
+            dismissLabel="Dismiss message"
+            onDismiss={() => setError(null)}
+          />
+        ) : null}
 
-                        try {
-                          await memberApi.update(member.id, { role });
-                          success(`${member.fullName} is now ${ROLE_LABEL[role]}.`);
-                          await load();
-                        } catch (caught) {
-                          setError(messageOf(caught, "Could not change the role."));
-                        }
+        <section aria-labelledby="staff-directory" className="surface min-w-0">
+          <VStack gap={3} padding={4} className="border-b border-line-soft">
+            <Heading
+              id="staff-directory"
+              level={2}
+              type="display-3"
+              weight="semibold"
+              className="!text-h3 !font-bold"
+            >
+              Staff directory
+            </Heading>
+            {members !== null && members.length > 0 && (
+              <HStack gap={2} wrap="wrap" vAlign="center">
+                <SearchField
+                  aria-label="Search staff by name or email"
+                  placeholder="Search name or email"
+                  value={search.query}
+                  onChange={(event) => search.search(event.target.value)}
+                  className="w-full sm:w-64"
+                />
+                <Selector
+                  label="Filter by staff status"
+                  isLabelHidden
+                  options={STATUS_OPTIONS}
+                  value={status}
+                  onChange={(value) => setStatus(value ?? "all")}
+                  width={148}
+                  controlClassName={controlClass}
+                />
+                {(search.term || status !== "all") && (
+                  <output className="text-small text-charcoal-600 sm:ml-auto">
+                    {rows.length} of {members.length} accounts
+                  </output>
+                )}
+              </HStack>
+            )}
+            {rows.length > 0 && (
+              <Text type="supporting" color="secondary" className="sm:hidden">
+                Scroll the table to see all columns.
+              </Text>
+            )}
+          </VStack>
+
+          {members === null && !error ? <LoadingMembers /> : null}
+
+          {members !== null ? (
+            <Table
+              data={rows}
+              columns={columns}
+              idKey="id"
+              hasHover
+              dividers="rows"
+              density="balanced"
+              verticalAlign="middle"
+              textOverflow="wrap"
+              emptyState={
+                <VStack gap={1} padding={5} hAlign="center">
+                  <Text weight="semibold">
+                    {members.length ? "No accounts match your filters" : "No staff accounts yet"}
+                  </Text>
+                  {members.length > 0 && (
+                    <Button
+                      label="Clear filters"
+                      variant="ghost"
+                      className={buttonClass("ghost", "sm")}
+                      onClick={() => {
+                        search.search("");
+                        setStatus("all");
                       }}
-                      className="h-8 rounded-md border border-line-strong bg-white px-2 text-[12px] font-semibold text-charcoal-800 focus:border-cobalt-500 focus:outline-none"
-                    >
-                      {roles
-                        .filter((role) => role.role !== "SUPER_ADMIN")
-                        .map((role) => (
-                          <option key={role.role} value={role.role}>
-                            {role.label}
-                          </option>
-                        ))}
-                    </select>
-                  ) : (
-                    <Badge tone={ROLE_TONE[member.role] ?? "neutral"}>
-                      {ROLE_LABEL[member.role] ?? member.role}
-                    </Badge>
+                    />
                   )}
-                  {member.status !== "ACTIVE" ? (
-                    <Badge tone="neutral">{titleCase(member.status)}</Badge>
-                  ) : null}
-                </div>
-
-                <div className="flex flex-wrap gap-1">
-                  {member.branchAccess && member.branchAccess.length > 0 ? (
-                    member.branchAccess.map(({ branch }) => (
-                      <span
-                        key={branch.id}
-                        className="rounded-xs bg-ivory-200 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-charcoal-700"
-                      >
-                        {branch.code}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-small text-charcoal-500">All branches</span>
-                  )}
-                </div>
-
-                <div className="text-small tabular text-charcoal-600">
-                  {formatDate(member.lastLoginAt)}
-                </div>
-              </li>
-            ))}
-          </ul>
-
-          {members?.length === 0 ? (
-            <p className="px-5 py-8 text-center text-small text-charcoal-500">
-              No staff accounts yet.
-            </p>
+                </VStack>
+              }
+            />
           ) : null}
         </section>
 
-        {can("member.invite") ? (
-          <InviteForm
-            roles={roles}
+        {canInvite && dialog?.kind === "invite" && (
+          <StaffForm
+            roles={roleOptions.filter(({ value }) => value !== "OWNER" || isOwner)}
             branches={branches}
-            canInviteOwner={isOwner}
-            onInvited={async (message) => {
-              success(message);
-              await load();
-            }}
-            onError={setError}
+            close={closeDialog}
+            onSaved={staffChanged}
           />
-        ) : (
-          <section className="surface p-6">
-            <h2 className="text-h3 font-semibold text-charcoal-900">Read-only</h2>
-            <p className="mt-2 text-small text-charcoal-600">
-              Your role can see the team but cannot invite or change access.
-            </p>
-          </section>
         )}
-      </div>
-    </div>
+        {canManage && dialog?.kind === "edit" && (
+          <StaffForm
+            member={dialog.member}
+            roles={roleOptions}
+            branches={branches}
+            close={closeDialog}
+            onSaved={staffChanged}
+          />
+        )}
+        {canManage && dialog?.kind === "delete" && (
+          <DeleteMember member={dialog.member} close={closeDialog} onDeleted={staffChanged} />
+        )}
+      </VStack>
+    </Theme>
   );
 }
 
-function InviteForm({
+function LoadingMembers() {
+  return (
+    <VStack gap={0} padding={4} aria-busy="true" aria-label="Loading staff">
+      {[0, 1, 2, 3].map((row) => (
+        <HStack key={row} gap={3} paddingBlock={2}>
+          <Skeleton width={32} height={32} radius="rounded" index={row} />
+          <VStack gap={1}>
+            <Skeleton width={140} height={12} index={row} />
+            <Skeleton width={180} height={10} index={row} />
+          </VStack>
+        </HStack>
+      ))}
+    </VStack>
+  );
+}
+
+function StaffForm({
+  member,
   roles,
   branches,
-  canInviteOwner,
-  onInvited,
-  onError,
+  close,
+  onSaved,
 }: {
-  roles: RoleInfo[];
-  branches: Array<{ id: string; code: string; name: string }>;
-  canInviteOwner: boolean;
-  onInvited: (message: string) => Promise<void>;
-  onError: (message: string | null) => void;
+  member?: Member;
+  roles: RoleOption[];
+  branches: BranchOption[];
+  close: () => void;
+  onSaved: (message: string) => void;
 }) {
-  const [fullName, setFullName] = useState("");
+  const [fullName, setFullName] = useState(member?.fullName ?? "");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<UserRole>("CASHIER");
-  const [branchIds, setBranchIds] = useState<string[]>(branches.map((branch) => branch.id));
+  const [phone, setPhone] = useState("");
+  const [role, setRole] = useState<UserRole>(member?.role ?? "CASHIER");
+  const [status, setStatus] = useState<UserStatus>(member?.status ?? "INVITED");
+  const [branchSelection, setBranchSelection] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [devLink, setDevLink] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState("");
+  const linkInput = useRef<HTMLInputElement>(null);
+
+  const defaultBranches = member?.branchAccess?.length
+    ? member.branchAccess.map(({ branch }) => branch.id)
+    : branches.map(({ id }) => id);
+  const branchIds = branchSelection ?? defaultBranches;
+  const selectedBranches = branches.filter(({ id }) => branchIds.includes(id)).map(({ id }) => id);
+  const needsBranches = !member || branchSelection !== null;
+  const disabled =
+    busy ||
+    !fullName.trim() ||
+    (!member && (!email.trim() || !phone.trim())) ||
+    (needsBranches && selectedBranches.length === 0);
 
   useEffect(() => {
-    setBranchIds((current) => (current.length > 0 ? current : branches.map((branch) => branch.id)));
-  }, [branches]);
+    if (inviteUrl) linkInput.current?.focus();
+  }, [inviteUrl]);
 
-  const availableRoles = (roles.length > 0 ? roles.map((entry) => entry.role) : [])
-    .filter((entry) => entry !== "SUPER_ADMIN")
-    .filter((entry) => entry !== "OWNER" || canInviteOwner);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (member) {
+        const updated = await memberApi.update(member.id, {
+          fullName: fullName.trim(),
+          ...(role !== member.role ? { role } : {}),
+          ...(status !== member.status ? { status } : {}),
+          ...(branchSelection !== null ? { branchIds: selectedBranches } : {}),
+        });
+        onSaved(`${updated.fullName}'s details were updated.`);
+        close();
+      } else {
+        const result = await memberApi.invite({
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          role,
+          branchIds: selectedBranches,
+        });
+        setInviteUrl(result.inviteUrl);
+        onSaved(`${result.member.fullName} was invited.`);
+      }
+    } catch (caught) {
+      setError(
+        messageOf(caught, member ? "Could not update staff." : "Could not create the invitation."),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyLink() {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopyFeedback("Link copied.");
+    } catch {
+      linkInput.current?.focus();
+      linkInput.current?.select();
+      setCopyFeedback("Link selected. Use your device’s Copy command.");
+    }
+  }
 
   return (
-    <form
-      className="surface p-6"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        setBusy(true);
-        onError(null);
-        setDevLink(null);
-        try {
-          const result = await memberApi.invite({
-            fullName,
-            email,
-            role,
-            branchIds,
-          });
-          setFullName("");
-          setEmail("");
-          setRole("CASHIER");
-          setDevLink(
-            result.devToken
-              ? `${window.location.origin}/accept-invite?token=${encodeURIComponent(result.devToken)}`
-              : null,
-          );
-          await onInvited(`${result.member.fullName} was invited.`);
-        } catch (caught) {
-          onError(messageOf(caught, "Could not send the invitation."));
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <h2 className="text-h3 font-semibold text-charcoal-900">Invite staff</h2>
-      <p className="mt-1 text-small text-charcoal-600">
-        They receive a single-use link to set a password. Nothing is shared until they accept.
-      </p>
-
-      <div className="mt-5 space-y-4">
-        <Field
-          label="Full name"
-          value={fullName}
-          onChange={(event) => setFullName(event.target.value)}
-          placeholder="Sana Malik"
-          required
-          minLength={2}
-        />
-        <Field
-          label="Email"
-          type="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          placeholder="sana@alshifa.test"
-          required
-        />
-
-        <label className="block space-y-1.5">
-          <span className="block text-small font-semibold text-charcoal-800">Role</span>
-          <select
-            value={role}
-            onChange={(event) => setRole(event.target.value as UserRole)}
-            className="h-11 w-full rounded-md border border-line-strong bg-white px-3.5 text-[15px] text-charcoal-900 shadow-xs focus:border-cobalt-500 focus:outline-none focus:ring-4 focus:ring-cobalt-50"
-          >
-            {(availableRoles.length > 0
-              ? availableRoles
-              : (["CASHIER", "PHARMACIST", "SALESMAN", "DELIVERY"] as UserRole[])
-            ).map((value) => (
-              <option key={value} value={value}>
-                {ROLE_LABEL[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <fieldset className="space-y-2">
-          <legend className="text-small font-semibold text-charcoal-800">Branch access</legend>
-          {branches.map((branch) => {
-            const checked = branchIds.includes(branch.id);
-            return (
-              <label
-                key={branch.id}
-                className="flex items-center gap-2.5 text-small text-charcoal-700"
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={(event) =>
-                    setBranchIds((current) =>
-                      event.target.checked
-                        ? [...current, branch.id]
-                        : current.filter((id) => id !== branch.id),
-                    )
-                  }
-                  className="size-4 accent-cobalt-500"
-                />
-                <span className="font-mono text-[12px] text-charcoal-500">{branch.code}</span>
-                {branch.name}
-              </label>
-            );
-          })}
-        </fieldset>
-      </div>
-
-      <Button
-        type="submit"
-        className="mt-5 w-full"
-        disabled={busy || !fullName.trim() || !email.trim() || branchIds.length === 0}
+    <InternationalizationProvider locale="en" overrides={{ en: { "@astryx.field.required": "" } }}>
+      <Panel
+        title={inviteUrl ? "Invitation ready" : member ? "Edit staff" : "Invite staff"}
+        close={close}
+        busy={busy}
       >
-        {busy ? "Sending…" : "Send invitation"}
-      </Button>
-
-      {devLink ? (
-        <div className="mt-4 rounded-md border border-mist-200 bg-mist-100 px-3.5 py-3">
-          <p className="eyebrow">Development invite link</p>
-          <a
-            href={devLink}
-            className="mt-1 block break-all text-[12px] font-semibold text-cobalt-700 underline"
-          >
-            {devLink}
-          </a>
-        </div>
-      ) : null}
-    </form>
+        {inviteUrl ? (
+          <Card variant="blue" padding={4}>
+            <VStack gap={3}>
+              <Text as="p" type="supporting">
+                Share this single-use link with {fullName.trim()} so they can set their password.
+              </Text>
+              <label htmlFor="staff-invitation-link" className="text-small font-semibold">
+                Invitation link
+              </label>
+              <section className="flex items-center gap-2">
+                <input
+                  ref={linkInput}
+                  id="staff-invitation-link"
+                  value={inviteUrl}
+                  readOnly
+                  onFocus={(event) => event.currentTarget.select()}
+                  className="h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-white px-3 text-small focus-visible:outline focus-visible:outline-2 focus-visible:outline-cobalt-500"
+                />
+                <button
+                  type="button"
+                  aria-label="Copy invitation link"
+                  title="Copy invitation link"
+                  className={`${iconButtonClass} bg-cobalt-600 text-white [@media(hover:hover)]:hover:bg-cobalt-700`}
+                  onClick={() => void copyLink()}
+                >
+                  <CopyIcon width={18} height={18} strokeWidth={2} />
+                </button>
+              </section>
+              <output className="text-small font-medium" aria-live="polite">
+                {copyFeedback}
+              </output>
+            </VStack>
+          </Card>
+        ) : (
+          <form onSubmit={submit}>
+            <VStack gap={4}>
+              {error && <Banner status="error" title={error} />}
+              <FormLayout>
+                <TextInput
+                  label="Full name *"
+                  value={fullName}
+                  onChange={setFullName}
+                  controlClassName={controlClass}
+                  isRequired
+                />
+                {member ? (
+                  <Text type="supporting" color="secondary" wordBreak="break-all">
+                    {member.email}
+                  </Text>
+                ) : (
+                  <>
+                    <TextInput
+                      label="Work email *"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={setEmail}
+                      controlClassName={controlClass}
+                      isRequired
+                    />
+                    <TextInput
+                      label="Phone *"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="0300 1234567"
+                      value={phone}
+                      onChange={setPhone}
+                      controlClassName={controlClass}
+                      isRequired
+                    />
+                  </>
+                )}
+                <Selector
+                  label="Role"
+                  value={role}
+                  controlClassName={controlClass}
+                  options={roles}
+                  onChange={(value) =>
+                    setRole(roles.find((option) => option.value === value)?.value ?? role)
+                  }
+                />
+                {member && member.status !== "INVITED" && (
+                  <Selector
+                    label="Status"
+                    value={status}
+                    controlClassName={controlClass}
+                    options={[
+                      { label: "Active", value: "ACTIVE" },
+                      { label: "Suspended", value: "SUSPENDED" },
+                    ]}
+                    onChange={(value) => setStatus(value === "SUSPENDED" ? "SUSPENDED" : "ACTIVE")}
+                  />
+                )}
+                {branches.length > 0 && (
+                  <CheckboxList
+                    label="Branch access *"
+                    value={branchIds}
+                    onChange={setBranchSelection}
+                    isRequired
+                  >
+                    {branches.map((branch) => (
+                      <CheckboxListItem
+                        key={branch.id}
+                        label={`${branch.code} · ${branch.name}`}
+                        value={branch.id}
+                      />
+                    ))}
+                  </CheckboxList>
+                )}
+                {!member && branches.length === 0 && (
+                  <Text type="supporting" color="secondary">
+                    Create an active branch before inviting staff.
+                  </Text>
+                )}
+              </FormLayout>
+              <HStack hAlign="end">
+                <Button
+                  type="submit"
+                  label={member ? "Save changes" : "Generate invitation"}
+                  variant="primary"
+                  className={buttonClass("primary")}
+                  isLoading={busy}
+                  isDisabled={disabled}
+                />
+              </HStack>
+            </VStack>
+          </form>
+        )}
+      </Panel>
+    </InternationalizationProvider>
   );
 }
 
-function titleCase(value: string): string {
-  return value.charAt(0) + value.slice(1).toLowerCase();
+function DeleteMember({
+  member,
+  close,
+  onDeleted,
+}: {
+  member: Member;
+  close: () => void;
+  onDeleted: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isInvite = member.status === "INVITED";
+
+  async function remove() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await memberApi.remove(member.id);
+      onDeleted(`${member.fullName} was removed.`);
+      close();
+    } catch (caught) {
+      setError(messageOf(caught, "Could not delete staff."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel
+      title={isInvite ? "Delete staff invitation?" : "Delete staff account?"}
+      close={close}
+      busy={busy}
+    >
+      <VStack gap={3}>
+        {error && <Banner status="error" title={error} />}
+        <VStack gap={0}>
+          <Text weight="semibold" wordBreak="break-word">
+            {member.fullName}
+          </Text>
+          <Text type="supporting" color="secondary" wordBreak="break-all">
+            {member.email}
+          </Text>
+        </VStack>
+        <Text as="p">
+          {isInvite
+            ? "This removes the staff record and invalidates the invitation link."
+            : "This removes the staff account and ends its access. Past pharmacy transactions stay in your records."}
+        </Text>
+        <HStack gap={2} hAlign="end" wrap="wrap">
+          <ActionButton variant="mist" disabled={busy} onClick={close}>
+            Cancel
+          </ActionButton>
+          <ActionButton
+            variant="ghost"
+            className="bg-red-600 text-white hover:bg-red-700"
+            leadingIcon={<TrashIcon width={16} height={16} />}
+            disabled={busy}
+            onClick={() => void remove()}
+          >
+            {busy ? "Deleting…" : isInvite ? "Delete invitation" : "Delete staff"}
+          </ActionButton>
+        </HStack>
+      </VStack>
+    </Panel>
+  );
 }

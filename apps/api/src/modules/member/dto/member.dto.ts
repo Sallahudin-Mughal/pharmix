@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   MinLength,
 } from "class-validator";
@@ -26,6 +27,13 @@ export class InviteMemberDto {
   @MaxLength(160)
   fullName!: string;
 
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString()
+  @MinLength(7)
+  @MaxLength(32)
+  @Matches(/^\+?[0-9][0-9\s-]{5,30}$/, { message: "Enter a valid phone number" })
+  phone!: string;
+
   @IsEnum(UserRole)
   role!: UserRole;
 
@@ -38,12 +46,26 @@ export class InviteMemberDto {
 
 export class UpdateMemberDto {
   @IsOptional()
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  fullName?: string;
+
+  @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
 
   @IsOptional()
   @IsEnum(UserStatus)
   status?: UserStatus;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsUUID("4", { each: true })
+  branchIds?: string[];
 }
 
 export class SetBranchAccessDto {

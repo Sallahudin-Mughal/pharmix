@@ -175,6 +175,7 @@ export interface BranchAccess {
 }
 
 export interface Member extends SessionUser {
+  phone?: string | null;
   branchAccess?: BranchAccess[];
 }
 
@@ -290,13 +291,22 @@ export const branchApi = {
 
 export const memberApi = {
   list: () => request<{ members: Member[] }>("/tenant/members"),
-  invite: (input: { email: string; fullName: string; role: UserRole; branchIds?: string[] }) =>
-    request<{ member: Member; devToken?: string }>("/tenant/members/invite", {
+  invite: (input: {
+    email: string;
+    fullName: string;
+    phone: string;
+    role: UserRole;
+    branchIds?: string[];
+  }) =>
+    request<{ member: Member; inviteUrl: string }>("/tenant/members/invite", {
       method: "POST",
       body: input,
     }),
-  update: (id: string, input: { role?: UserRole; status?: UserStatus }) =>
-    request<Member>(`/tenant/members/${id}`, { method: "PATCH", body: input }),
+  update: (
+    id: string,
+    input: { fullName?: string; role?: UserRole; status?: UserStatus; branchIds?: string[] },
+  ) => request<Member>(`/tenant/members/${id}`, { method: "PATCH", body: input }),
+  remove: (id: string) => request<void>(`/tenant/members/${id}`, { method: "DELETE" }),
 };
 
 export const roleApi = {
