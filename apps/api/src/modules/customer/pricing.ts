@@ -9,7 +9,13 @@ import {
   ConflictException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { roundHalfUpDivide, toJsonSafe, toPaisa } from "@pharmix/shared";
+import {
+  roundHalfUpDivide,
+  sumPaisa,
+  toJsonSafe,
+  toPaisa,
+  wholesaleBoxFactor,
+} from "@pharmix/shared";
 import { z } from "zod";
 import { AuditService } from "../../common/audit/audit.service";
 import { RequirePermissions } from "../../common/auth/decorators";
@@ -58,13 +64,12 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("preview"), customerId: id, medicineId: id, quantity: qty, date }),
 ]);
 
-export async function wholesaleQuote(
+export async function loadWholesalePricing(
   tx: Tx,
   tenantId: string,
   branchId: string,
-  input: Extract<z.infer<typeof action>, { action: "preview" }>,
+  { customerId, date, medicineIds }: { customerId: string; date: string; medicineIds: string[] },
 ) {
-  const { customerId, medicineId, quantity, date } = input;
   const at = new Date(date);
   const customer = await tx.customer.findFirst({ where: { tenantId, id: customerId } });
   if (!customer) throw new BadRequestException("Customer unavailable");
@@ -74,71 +79,128 @@ export async function wholesaleQuote(
       ...(customer.priceListId ? { id: customer.priceListId } : { isDefault: true }),
     },
   });
-  if (!list) throw new BadRequestException("Assign a price list or set a default first");
-  const listId = list.id;
-  const item = await tx.priceListItem.findFirst({
-    where: { tenantId, listId, medicineId, effective: { lte: at } },
-    orderBy: { effective: "desc" },
-  });
-  if (!item)
-    throw new BadRequestException("No effective rate in " + list.name + " for this medicine");
-  const offers = await tx.schemeItem.findMany({
-    where: {
-      tenantId,
-      medicineId,
-      buy: { lte: quantity },
-      scheme: { enabled: true, listId, starts: { lte: at }, ends: { gte: at } },
-    },
-    include: { scheme: true },
-    orderBy: [{ scheme: { priority: "desc" } }, { schemeId: "asc" }],
-  });
-  const free = (offer: (typeof offers)[number]) => Math.floor(quantity / offer.buy) * offer.bonus;
-  const offer = offers.sort(
-    (a, b) => b.scheme.priority - a.scheme.priority || free(b) - free(a),
-  )[0];
-  const bonus = offer ? free(offer) : 0;
-  const units = quantity + bonus;
-  if (units > 2147483647) throw new BadRequestException("Quantity exceeds stock limits");
-  const discountBps = Math.max(customer.discountBps, item.discountBps);
-  const gross = item.rate * BigInt(quantity);
-  const discount = roundHalfUpDivide(gross * BigInt(discountBps), 10000n);
-  const total = gross - discount;
-  const batches = await tx.stockBatch.findMany({
-    where: { tenantId, branchId, medicineId, quantity: { gt: 0 }, expiry: { gt: at } },
-  });
-  const available = batches.reduce((n, b) => n + b.quantity, 0);
-  const lots = new Map(batches.map((b) => [b.id, b]));
-  const allocations =
-    available >= units
-      ? pickFefo(batches, units, date).map((pick) => {
-          const batch = lots.get(pick.batchId)!;
-          return {
-            batch,
-            quantity: pick.quantity,
-            cost: roundHalfUpDivide(
-              batch.packCostPaisa * BigInt(pick.quantity),
-              BigInt(batch.packSize),
-            ),
-          };
+  const medicineId = { in: medicineIds };
+  const [rates, offers, stock] = await Promise.all([
+    list
+      ? tx.priceListItem.findMany({
+          where: { tenantId, listId: list.id, medicineId, effective: { lte: at } },
+          orderBy: { effective: "desc" },
+          distinct: ["medicineId"],
         })
-      : null;
-  const cost = allocations?.reduce((sum, pick) => sum + pick.cost, 0n) ?? null;
-  return {
-    list: list.name,
-    listId,
-    allocations,
-    rate: item.rate,
-    discountBps,
-    discount,
-    scheme: offer?.scheme.name ?? null,
-    quantity,
-    bonus,
-    units,
-    total,
-    available,
-    cost,
-    margin: cost === null ? null : total - cost,
+      : [],
+    list
+      ? tx.schemeItem.findMany({
+          where: {
+            tenantId,
+            medicineId,
+            scheme: { enabled: true, listId: list.id, starts: { lte: at }, ends: { gte: at } },
+          },
+          include: { scheme: true },
+          orderBy: [{ scheme: { priority: "desc" } }, { schemeId: "asc" }],
+        })
+      : [],
+    tx.stockBatch.findMany({
+      where: { tenantId, branchId, medicineId, quantity: { gt: 0 }, expiry: { gt: at } },
+    }),
+  ]);
+  const rateByMedicine = new Map(rates.map((rate) => [rate.medicineId, rate]));
+  const stockByMedicine = new Map<string, typeof stock>();
+  for (const batch of stock) {
+    const batches = stockByMedicine.get(batch.medicineId);
+    if (batches) batches.push(batch);
+    else stockByMedicine.set(batch.medicineId, [batch]);
+  }
+  return (medicineId: string, quantity: number, wholePackFactor = 1) => {
+    const item = rateByMedicine.get(medicineId);
+    const free = (offer: (typeof offers)[number]) =>
+      Math.floor((Math.floor(quantity / offer.buy) * offer.bonus) / wholePackFactor) *
+      wholePackFactor;
+    const offer = offers
+      .filter((offer) => offer.medicineId === medicineId && offer.buy <= quantity)
+      .sort((a, b) => b.scheme.priority - a.scheme.priority || free(b) - free(a))[0];
+    const bonus = offer ? free(offer) : 0;
+    const units = quantity + bonus;
+    if (units > 2147483647) throw new BadRequestException("Quantity exceeds stock limits");
+    const discountBps = Math.max(customer.discountBps, item?.discountBps ?? 0);
+    const batches = (stockByMedicine.get(medicineId) ?? []).map((batch) => ({
+      ...batch,
+      quantity: Math.floor(batch.quantity / wholePackFactor) * wholePackFactor,
+    }));
+    const available = batches.reduce((n, b) => n + b.quantity, 0);
+    const lots = new Map(batches.map((b) => [b.id, b]));
+    let remainingPaid = quantity;
+    const allocations =
+      available >= units
+        ? pickFefo(batches, units, date).map((pick) => {
+            const batch = lots.get(pick.batchId)!;
+            const paidUnits = Math.min(remainingPaid, pick.quantity);
+            remainingPaid -= paidUnits;
+            if (!item && paidUnits > 0 && (batch.tpPaisa <= 0n || batch.packSize <= 0)) {
+              throw new BadRequestException(
+                `Batch ${batch.batchNo} has no usable trade price. Set a medicine rate or receive stock with a trade price.`,
+              );
+            }
+            const ratePaisa = item?.rate ?? (paidUnits > 0 ? batch.tpPaisa : 0n);
+            const rateUnits = item || paidUnits === 0 ? 1 : batch.packSize;
+            return {
+              batch,
+              quantity: pick.quantity,
+              paidUnits,
+              ratePaisa,
+              rateUnits,
+              gross: roundHalfUpDivide(ratePaisa * BigInt(paidUnits), BigInt(rateUnits)),
+              cost: roundHalfUpDivide(
+                batch.packCostPaisa * BigInt(pick.quantity),
+                BigInt(batch.packSize),
+              ),
+            };
+          })
+        : null;
+    const gross = item
+      ? item.rate * BigInt(quantity)
+      : allocations && sumPaisa(allocations.map((pick) => pick.gross));
+    const discount = gross === null ? null : roundHalfUpDivide(gross * BigInt(discountBps), 10000n);
+    const total = gross === null || discount === null ? null : gross - discount;
+    const cost = allocations?.reduce((sum, pick) => sum + pick.cost, 0n) ?? null;
+    return {
+      list: item && list ? list.name : "Stock trade price",
+      listId: item ? list?.id : undefined,
+      source: item ? ("PRICE_LIST" as const) : ("STOCK" as const),
+      allocations,
+      rate: gross === null ? null : roundHalfUpDivide(gross, BigInt(quantity)),
+      gross,
+      discountBps,
+      discount,
+      scheme: offer?.scheme.name ?? null,
+      quantity,
+      bonus,
+      units,
+      total,
+      available,
+      cost,
+      margin: cost === null || total === null ? null : total - cost,
+    };
   };
+}
+
+export async function wholesaleQuote(
+  tx: Tx,
+  tenantId: string,
+  branchId: string,
+  {
+    customerId,
+    medicineId,
+    quantity,
+    date,
+  }: Extract<z.infer<typeof action>, { action: "preview" }>,
+  wholePackFactor = 1,
+) {
+  const quote = await loadWholesalePricing(tx, tenantId, branchId, {
+    customerId,
+    date,
+    medicineIds: [medicineId],
+  });
+  return quote(medicineId, quantity, wholePackFactor);
 }
 
 @Controller("pricing/:branch")
@@ -149,24 +211,26 @@ export class PricingController {
     private context: TenantContext,
     private audit: AuditService,
   ) {}
-  private run<T>(branch: string, work: (tx: Tx, tenantId: string) => Promise<T>) {
+  private run<T>(
+    branch: string,
+    work: (tx: Tx, tenantId: string, wholesale: boolean) => Promise<T>,
+  ) {
     const { tenantId, userId, role } = this.context.require();
     const branchId = parse(id, branch);
     return this.db.withTenant(tenantId, async (tx) => {
-      if (
-        !(await tx.branch.findFirst({
-          where: {
-            id: branchId,
-            tenantId,
-            isActive: true,
-            userAccess: ["OWNER", "MANAGER", "SUPER_ADMIN"].includes(role)
-              ? undefined
-              : { some: { userId } },
-          },
-        }))
-      )
-        throw new ForbiddenException("Branch unavailable");
-      return toJsonSafe(await work(tx, tenantId));
+      const location = await tx.branch.findFirst({
+        where: {
+          id: branchId,
+          tenantId,
+          isActive: true,
+          userAccess: ["OWNER", "MANAGER", "SUPER_ADMIN"].includes(role)
+            ? undefined
+            : { some: { userId } },
+        },
+        select: { tenant: { select: { businessType: true } } },
+      });
+      if (!location) throw new ForbiddenException("Branch unavailable");
+      return toJsonSafe(await work(tx, tenantId, location.tenant.businessType === "WHOLESALE"));
     });
   }
   @Get()
@@ -189,6 +253,7 @@ export class PricingController {
           strength: true,
           form: true,
           unit: true,
+          units: { select: { name: true, factor: true } },
           pricePaisa: true,
           barcode: true,
           manufacturer: { select: { name: true } },
@@ -224,14 +289,48 @@ export class PricingController {
   async write(@Param("branch") branch: string, @Body() body: unknown) {
     const a = parse(action, body);
     try {
-      return await this.run(branch, async (tx, tenantId) => {
+      return await this.run(branch, async (tx, tenantId, wholesale) => {
+        let factor = 1;
+        if ("medicineId" in a) {
+          const medicine = await tx.medicine.findFirst({
+            where: { tenantId, id: a.medicineId },
+            select: { unit: true, units: { select: { name: true, factor: true } } },
+          });
+          if (!medicine) throw new BadRequestException("Unknown medicine");
+          if (wholesale) {
+            const boxes = wholesaleBoxFactor(medicine.unit, medicine.units);
+            if (!boxes) throw new BadRequestException("Set up a Box conversion in Medicines first");
+            factor = boxes;
+          }
+        }
+        const baseQuantity = (quantity: number) => {
+          const converted = quantity * factor;
+          if (converted > 2147483647)
+            throw new BadRequestException("Quantity exceeds stock limits");
+          return converted;
+        };
         if (a.action === "preview") {
           const {
             allocations: _allocations,
             listId: _listId,
             ...preview
-          } = await wholesaleQuote(tx, tenantId, branch, a);
-          return preview;
+          } = await wholesaleQuote(
+            tx,
+            tenantId,
+            branch,
+            { ...a, quantity: baseQuantity(a.quantity) },
+            factor,
+          );
+          if (!wholesale) return preview;
+          return {
+            ...preview,
+            quantity: a.quantity,
+            rate:
+              preview.gross === null ? null : roundHalfUpDivide(preview.gross, BigInt(a.quantity)),
+            bonus: preview.bonus / factor,
+            units: preview.units / factor,
+            available: preview.available / factor,
+          };
         }
         let key: string;
         let before: Prisma.InputJsonValue | undefined;
@@ -241,11 +340,6 @@ export class PricingController {
           !(await tx.priceList.findFirst({ where: { tenantId, id: a.listId } }))
         )
           throw new BadRequestException("Unknown list");
-        if (
-          "medicineId" in a &&
-          !(await tx.medicine.findFirst({ where: { tenantId, id: a.medicineId } }))
-        )
-          throw new BadRequestException("Unknown medicine");
         switch (a.action) {
           case "list": {
             if (a.source && !(await tx.priceList.findFirst({ where: { tenantId, id: a.source } })))
@@ -297,7 +391,13 @@ export class PricingController {
             const where = { tenantId_listId_medicineId_effective: identity };
             const old = await tx.priceListItem.findUnique({ where });
             if (old) before = { ratePaisa: Number(old.rate), discountBps: old.discountBps };
-            const values = { rate: toPaisa(a.rate), discountBps: a.discountBps };
+            const packRate = toPaisa(a.rate);
+            if (packRate % BigInt(factor)) {
+              throw new BadRequestException(
+                "This legacy conversion cannot store that exact box rate. Use the GRN trade price for exact pricing.",
+              );
+            }
+            const values = { rate: packRate / BigInt(factor), discountBps: a.discountBps };
             await tx.priceListItem.upsert({
               where,
               create: { ...identity, ...values },
@@ -325,8 +425,8 @@ export class PricingController {
                 tenantId,
                 schemeId: key,
                 medicineId: a.medicineId,
-                buy: a.buy,
-                bonus: a.bonus,
+                buy: baseQuantity(a.buy),
+                bonus: baseQuantity(a.bonus),
               },
             });
             break;

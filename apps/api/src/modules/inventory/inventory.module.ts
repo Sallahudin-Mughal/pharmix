@@ -11,6 +11,7 @@ import {
   Query,
 } from "@nestjs/common";
 import { Prisma, type UserRole } from "@prisma/client";
+import { wholesaleBoxFactor } from "@pharmix/shared";
 import { z } from "zod";
 import { RequirePermissions } from "../../common/auth/decorators";
 import { PermissionsService } from "../../common/auth/permissions.service";
@@ -32,6 +33,19 @@ const requestCount = z
   .strict();
 const scopeRoles: UserRole[] = ["OWNER", "MANAGER", "SUPER_ADMIN"];
 type Tx = Prisma.TransactionClient;
+async function stockFactor(tx: Tx, medicineId: string, wholesale: boolean, quantity: number) {
+  const medicine = await tx.medicine.findUnique({
+    where: { id: medicineId },
+    select: { unit: true, units: { select: { name: true, factor: true } } },
+  });
+  if (!medicine) throw new BadRequestException("Unknown medicine");
+  if (!wholesale) return 1;
+  const factor = wholesaleBoxFactor(medicine.unit, medicine.units);
+  if (!factor || quantity % factor) {
+    throw new BadRequestException("Set up the Box conversion and enter a whole-box quantity.");
+  }
+  return factor;
+}
 type Batch = {
   id: string;
   medicineId: string;
@@ -51,7 +65,12 @@ class InventoryController {
   ) {}
   private scoped<T>(
     branch: string,
-    work: (tx: Tx, scope: { tenantId: string; branchId: string }, userId: string) => Promise<T>,
+    work: (
+      tx: Tx,
+      scope: { tenantId: string; branchId: string },
+      userId: string,
+      wholesale: boolean,
+    ) => Promise<T>,
   ) {
     const branchId = parse(id, branch);
     const { tenantId, userId, role } = this.context.require();
@@ -62,17 +81,17 @@ class InventoryController {
           isActive: true,
           userAccess: scopeRoles.includes(role) ? undefined : { some: { userId } },
         },
-        select: { id: true },
+        select: { tenant: { select: { businessType: true } } },
       });
       if (!branch) throw new ForbiddenException("Branch is unavailable");
-      return work(tx, { tenantId, branchId }, userId);
+      return work(tx, { tenantId, branchId }, userId, branch.tenant.businessType === "WHOLESALE");
     });
   }
   @Get()
   @RequirePermissions("stock.view")
   list(@Param("branch") branch: string) {
     const role = this.context.require().role;
-    return this.scoped(branch, async (tx, scope) => {
+    return this.scoped(branch, async (tx, scope, _userId, wholesale) => {
       const date = today();
       const meds = await tx.medicine.findMany({
         orderBy: [{ brand: "asc" }, { id: "asc" }],
@@ -84,6 +103,7 @@ class InventoryController {
           strength: true,
           form: true,
           unit: true,
+          units: { select: { name: true, factor: true } },
           barcode: true,
           reorderLevels: { where: scope, select: { level: true } },
         },
@@ -94,6 +114,7 @@ SELECT b.id,b.medicine_id AS "medicineId",b.batch_no AS "batchNo",b.expiry,b.qua
 coalesce(sum(CASE WHEN m.to_branch_id=b.branch_id THEN m.quantity WHEN m.from_branch_id=b.branch_id THEN -m.quantity ELSE 0 END),0)::int AS ledger
 FROM stock_batches b LEFT JOIN stock_movements m ON m.batch_id=b.id AND m.tenant_id=b.tenant_id
 WHERE b.branch_id=${scope.branchId}::uuid AND b.tenant_id=${scope.tenantId}::uuid
+  AND NOT EXISTS (SELECT 1 FROM grn_items i JOIN grns g ON g.id=i.grn_id WHERE i.id=b.item_id AND (g.status='VOID' OR i.packs=0))
 GROUP BY b.id ORDER BY b.expiry,b.created_at,b.id`);
       const byMedicine = new Map<string, Batch[]>();
       for (const row of rows) {
@@ -107,9 +128,13 @@ GROUP BY b.id ORDER BY b.expiry,b.created_at,b.id`);
           days: daysLeft(b.expiry, date),
         }));
         const level = reorderLevels[0]?.level ?? 0;
+        const factor = wholesale ? wholesaleBoxFactor(m.unit, m.units) : 1;
         const available = batches.reduce(
           (sum, b) =>
-            sum + (b.days > 0 && b.quantity > 0 && b.quantity === b.ledger ? b.quantity : 0),
+            sum +
+            (factor && b.days > 0 && b.quantity > 0 && b.quantity === b.ledger
+              ? Math.floor(b.quantity / factor) * factor
+              : 0),
           0,
         );
         return { ...m, batches, level, available, low: available <= level };
@@ -141,21 +166,27 @@ GROUP BY b.id ORDER BY b.expiry,b.created_at,b.id`);
       z.object({ medicineId: id, quantity: z.coerce.number().int().positive().max(2147483647) }),
       input,
     );
-    return this.scoped(branch, async (tx, scope) =>
-      pickFefo(
-        await tx.stockBatch.findMany({ where: { ...scope, medicineId, quantity: { gt: 0 } } }),
+    return this.scoped(branch, async (tx, scope, _userId, wholesale) => {
+      const factor = await stockFactor(tx, medicineId, wholesale, quantity);
+      const batches = await tx.stockBatch.findMany({
+        where: { ...scope, medicineId, quantity: { gt: 0 } },
+      });
+      return pickFefo(
+        batches.map((batch) => ({
+          ...batch,
+          quantity: Math.floor(batch.quantity / factor) * factor,
+        })),
         quantity,
         today(),
-      ),
-    );
+      );
+    });
   }
   @Post("levels")
   @RequirePermissions("stock.adjust")
   level(@Param("branch") branch: string, @Body() body: unknown) {
     const { medicineId, level } = parse(z.object({ medicineId: id, level: units }), body);
-    return this.scoped(branch, async (tx, scope, userId) => {
-      if (!(await tx.medicine.findUnique({ where: { id: medicineId } })))
-        throw new BadRequestException("Unknown medicine");
+    return this.scoped(branch, async (tx, scope, userId, wholesale) => {
+      await stockFactor(tx, medicineId, wholesale, level);
       const key = { ...scope, medicineId };
       const row = await tx.reorderLevel.upsert({
         where: { tenantId_branchId_medicineId: key },
@@ -177,10 +208,22 @@ GROUP BY b.id ORDER BY b.expiry,b.created_at,b.id`);
   @RequirePermissions("stock.adjust")
   count(@Param("branch") branch: string, @Body() body: unknown) {
     const data = parse(requestCount, body);
-    return this.scoped(branch, async (tx, scope, userId) => {
-      const batch = await tx.stockBatch.findFirst({ where: { ...scope, id: data.batchId } });
-      if (!batch || batch.quantity !== data.expected)
+    return this.scoped(branch, async (tx, scope, userId, wholesale) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM stock_batches WHERE id=${data.batchId}::uuid AND branch_id=${scope.branchId}::uuid FOR UPDATE`,
+      );
+      const batch = await tx.stockBatch.findFirst({
+        where: { ...scope, id: data.batchId },
+        include: { item: { select: { packs: true, grn: { select: { status: true } } } } },
+      });
+      if (
+        !batch ||
+        batch.item?.grn.status === "VOID" ||
+        batch.item?.packs === 0 ||
+        batch.quantity !== data.expected
+      )
         throw new ConflictException("Stock changed. Refresh before counting.");
+      if (wholesale) await stockFactor(tx, batch.medicineId, wholesale, data.counted);
       if (data.kind !== "COUNT" && data.counted >= data.expected)
         throw new BadRequestException("Damage or loss must reduce stock");
       if (data.counted - data.expected > 2147483647)

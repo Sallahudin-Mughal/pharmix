@@ -4,7 +4,7 @@ import Link from "next/link";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
 import styles from "./overview.module.css";
 import { useEffect, useState } from "react";
-import { formatPKR } from "@pharmix/shared";
+import { formatPKR, formatWholesaleBoxes } from "@pharmix/shared";
 import { Button, buttonClass } from "@/components/ui/button";
 import { messageOf, request } from "@/lib/api";
 import { useSession } from "./session";
@@ -34,7 +34,7 @@ type Overview = {
   payablePaisa: number;
   notes: number;
   refundPaisa: number;
-  top: { medicine: string; units: number }[];
+  top: { medicine: string; units: number; boxFactor?: number | null }[];
   payments: { method: string; amountPaisa: number }[];
   recent: { date: string; invoice: string; type: string; staff: string; amountPaisa: number }[];
   chequesOut: ChequeRow[];
@@ -212,6 +212,9 @@ export function OverviewPanel({
   hideTitle?: boolean;
 }) {
   const { activeBranch, tenant } = useSession();
+  const wholesale = tenant?.businessType === "WHOLESALE";
+  const soldPacks = (row: Overview["top"][number]) =>
+    wholesale ? (row.boxFactor ? row.units / row.boxFactor : 0) : row.units;
   const [data, set] = useState<Overview>();
   const [error, fail] = useState("");
   const [version, refresh] = useState(0);
@@ -323,7 +326,9 @@ export function OverviewPanel({
             <Trend key={data.today} data={data} />
             <section className="surface p-5">
               <h2 className="font-bold">Top medicines today</h2>
-              <p className="text-xs text-charcoal-500">Units sold after returns</p>
+              <p className="text-xs text-charcoal-500">
+                {wholesale ? "Boxes sold after returns" : "Units sold after returns"}
+              </p>
               {!data.top.length && (
                 <p className="py-12 text-center text-sm text-charcoal-500">
                   Medicines will appear here after a sale.
@@ -335,12 +340,16 @@ export function OverviewPanel({
                     <span className="truncate" title={r.medicine}>
                       {r.medicine}
                     </span>
-                    <strong>{r.units}</strong>
+                    <strong>
+                      {wholesale
+                        ? formatWholesaleBoxes(r.units, r.boxFactor ?? undefined)
+                        : r.units}
+                    </strong>
                   </div>
                   <div className="mt-1 h-1 rounded-full bg-cobalt-50">
                     <div
                       className={`h-full rounded-full bg-[#5065f6] ${styles.fill}`}
-                      style={{ width: (r.units / data.top[0].units) * 100 + "%" }}
+                      style={{ width: (soldPacks(r) / (soldPacks(data.top[0]) || 1)) * 100 + "%" }}
                     />
                   </div>
                 </div>

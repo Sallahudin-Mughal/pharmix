@@ -17,51 +17,58 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
   /** Plain object, serialised as JSON. */
   body?: unknown;
   timeoutMs?: number;
-  /** Access-token expiry is normal; retry once after a silent refresh. */
-  retryOn401?: boolean;
+  /** Disable for endpoints that handle their own authentication errors. */
+  redirectOn401?: boolean;
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
+let redirectingToLogin = false;
+let sessionRefresh: Promise<boolean> | undefined;
+let sessionRevision = 0;
 
-/** Deduplicated silent refresh: many 401s at once produce one refresh call. */
+async function withSessionLock<T>(work: () => Promise<T>): Promise<T> {
+  return typeof navigator !== "undefined" && navigator.locks
+    ? navigator.locks.request("pharmix-session", work)
+    : work();
+}
+
 function refreshSession(): Promise<boolean> {
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        const response = await fetch(`${API_BASE}/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-          headers: { accept: "application/json", "content-type": "application/json" },
-          body: "{}",
-          cache: "no-store",
-        });
-        return response.ok;
-      } catch {
-        return false;
-      } finally {
-        refreshInFlight = null;
-      }
-    })();
-  }
-
-  return refreshInFlight;
+  sessionRefresh ??= withSessionLock(async () => {
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(20_000),
+      cache: "no-store",
+    });
+    await response.body?.cancel();
+    if (response.status === 401 || response.status === 403) return false;
+    if (!response.ok) {
+      throw new ApiError("Could not renew your session. Try again.", response.status);
+    }
+    sessionRevision++;
+    return true;
+  }).finally(() => {
+    sessionRefresh = undefined;
+  });
+  return sessionRefresh;
 }
 
 /**
  * Single place the browser talks to the API.
  *
  * Auth lives in httpOnly cookies (`pharmix_access`, `pharmix_refresh`), so this
- * module never reads or stores a token. On a 401 it refreshes once and retries.
+ * module never reads or stores a token. Expired access is renewed before a
+ * protected request is retried once.
  */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, timeoutMs = DEFAULT_TIMEOUT_MS, retryOn401 = true, headers, ...rest } = options;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const { body, timeoutMs = DEFAULT_TIMEOUT_MS, redirectOn401 = true, headers, ...rest } = options;
+  const revision = sessionRevision;
   const method = options.method ?? (body !== undefined ? "POST" : "GET");
   const multipart = body instanceof FormData;
 
-  try {
-    const response = await fetch(`${API_BASE}${path}`, {
+  const send = () =>
+    fetch(`${API_BASE}${path}`, {
       ...rest,
       method,
       credentials: "include",
@@ -71,37 +78,52 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         ...(headers ?? {}),
       },
       body: multipart ? body : body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
+      signal: rest.signal
+        ? AbortSignal.any([rest.signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
       cache: "no-store",
     });
 
-    if (response.status === 401 && retryOn401) {
-      const refreshed = await refreshSession();
-      if (refreshed) {
-        return request<T>(path, { ...options, retryOn401: false });
-      }
+  let response = await send();
+  if (
+    response.status === 401 &&
+    redirectOn401 &&
+    typeof window !== "undefined" &&
+    !redirectingToLogin
+  ) {
+    if (revision !== sessionRevision || (await refreshSession())) {
+      await response.body?.cancel();
+      response = await send();
     }
-
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => null)) as {
-        message?: string | string[];
-        code?: string;
-      } | null;
-      const message = Array.isArray(payload?.message)
-        ? payload.message.join(", ")
-        : (payload?.message ?? `Request failed (${response.status})`);
-
-      throw new ApiError(message, response.status, payload?.code);
-    }
-
-    if (response.status === 204) {
-      return undefined as T;
-    }
-
-    return (await response.json()) as T;
-  } finally {
-    clearTimeout(timer);
   }
+  if (
+    response.status === 401 &&
+    redirectOn401 &&
+    !redirectingToLogin &&
+    typeof window !== "undefined" &&
+    window.location.pathname !== "/login"
+  ) {
+    redirectingToLogin = true;
+    window.location.replace("/login");
+  }
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as {
+      message?: string | string[];
+      code?: string;
+    } | null;
+    const message = Array.isArray(payload?.message)
+      ? payload.message.join(", ")
+      : (payload?.message ?? `Request failed (${response.status})`);
+
+    throw new ApiError(message, response.status, payload?.code);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
 }
 
 export function messageOf(caught: unknown, fallback: string): string {
@@ -231,40 +253,43 @@ export interface SignupInput {
 
 export const authApi = {
   signup: (input: SignupInput) =>
-    request<SessionResponse>("/auth/signup", { method: "POST", body: input, retryOn401: false }),
+    request<SessionResponse>("/auth/signup", { method: "POST", body: input, redirectOn401: false }),
 
   login: (input: { slug: string; email: string; password: string }) =>
-    request<SessionResponse>("/auth/login", { method: "POST", body: input, retryOn401: false }),
+    request<SessionResponse>("/auth/login", { method: "POST", body: input, redirectOn401: false }),
 
-  logout: () => request<{ ok: true }>("/auth/logout", { method: "POST", body: {} }),
+  logout: () =>
+    withSessionLock(() =>
+      request<{ ok: true }>("/auth/logout", { method: "POST", body: {}, redirectOn401: false }),
+    ),
 
   me: () => request<MeResponse>("/auth/me"),
 
   checkSlug: (slug: string) =>
     request<{ slug: string; available: boolean }>(
       `/auth/check-slug?slug=${encodeURIComponent(slug)}`,
-      { retryOn401: false },
+      { redirectOn401: false },
     ),
 
   forgotPassword: (input: { slug: string; email: string }) =>
     request<{ message: string; devToken?: string }>("/auth/forgot-password", {
       method: "POST",
       body: input,
-      retryOn401: false,
+      redirectOn401: false,
     }),
 
   resetPassword: (input: { token: string; password: string }) =>
     request<{ message: string }>("/auth/reset-password", {
       method: "POST",
       body: input,
-      retryOn401: false,
+      redirectOn401: false,
     }),
 
   acceptInvite: (input: { token: string; password: string; fullName?: string }) =>
     request<SessionResponse>("/auth/accept-invite", {
       method: "POST",
       body: input,
-      retryOn401: false,
+      redirectOn401: false,
     }),
 };
 
@@ -287,6 +312,7 @@ export const branchApi = {
       isActive: boolean;
     }>,
   ) => request<Branch>(`/branches/${id}`, { method: "PATCH", body: input }),
+  remove: (id: string) => request<Branch>(`/branches/${id}`, { method: "DELETE" }),
 };
 
 export const memberApi = {

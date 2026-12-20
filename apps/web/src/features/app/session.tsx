@@ -90,14 +90,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setUser(null);
         setTenant(null);
         setStatus("unauthenticated");
-        router.replace("/login");
         return;
       }
 
       setError(caught instanceof Error ? caught.message : "Could not load your session.");
       setStatus("error");
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     void load();

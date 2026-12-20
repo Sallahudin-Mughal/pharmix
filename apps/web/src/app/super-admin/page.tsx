@@ -38,7 +38,7 @@ function call<T>(token: string, body: object) {
   return request<T>("/platform", {
     body,
     headers: { Authorization: "Bearer " + token },
-    retryOn401: false,
+    redirectOn401: false,
   });
 }
 function EyeIcon({ off = false }: { off?: boolean }) {
@@ -196,7 +196,7 @@ export default function PlatformPage() {
               void run(async () => {
                 const result = await request<{ token: string }>("/platform/login", {
                   body,
-                  retryOn401: false,
+                  redirectOn401: false,
                 });
                 session(result.token);
                 await list(result.token, 0, "");
@@ -272,7 +272,7 @@ export default function PlatformPage() {
                       const result = await request<CreatedPharmacy>("/platform/pharmacies", {
                         body,
                         headers: { Authorization: "Bearer " + token },
-                        retryOn401: false,
+                        redirectOn401: false,
                       });
                       setCreated(result);
                       setAdding(false);

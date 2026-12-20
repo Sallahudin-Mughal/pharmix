@@ -614,6 +614,14 @@ html:has(.landing) {
   .workspace main nav > button[aria-pressed="false"]:enabled:hover {
     background: #ffffff9c;
   }
+  .workspace main nav.catalog-tabs:has(> button[aria-pressed]) {
+    border-radius: 9999px;
+  }
+  .workspace main nav.catalog-tabs > button[aria-pressed="true"] {
+    background: transparent;
+    color: white;
+    box-shadow: none;
+  }
   .workspace main nav > button[aria-pressed] {
     translate: none;
     padding-inline: 14px;

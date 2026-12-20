@@ -307,49 +307,54 @@ export class AuthService {
       throw new UnauthorizedException("Invalid refresh token");
     }
 
-    const rotated = await this.prisma.withTenant(parsed.tenantId, async (tx) => {
-      await assertActive(tx, parsed.tenantId);
-      const stored = await tx.refreshToken.findUnique({ where: { tokenHash: parsed.hash } });
-      if (!stored || stored.revokedAt || stored.expiresAt.getTime() <= Date.now()) {
-        return null;
-      }
+    const rotated = await this.prisma.withTenant(
+      parsed.tenantId,
+      async (tx) => {
+        await assertActive(tx, parsed.tenantId);
+        const stored = await tx.refreshToken.findUnique({ where: { tokenHash: parsed.hash } });
+        if (!stored || stored.revokedAt || stored.expiresAt.getTime() <= Date.now()) {
+          return null;
+        }
 
-      const user = await tx.user.findUnique({
-        where: { id: stored.userId },
-        select: userSelect,
-      });
-      if (!user || user.status !== UserStatus.ACTIVE) {
-        return null;
-      }
+        const user = await tx.user.findUnique({
+          where: { id: stored.userId },
+          select: userSelect,
+        });
+        if (!user || user.status !== UserStatus.ACTIVE) {
+          return null;
+        }
 
-      const next = this.tokens.createRefreshToken(parsed.tenantId);
-      await tx.refreshToken.update({
-        where: { id: stored.id },
-        data: { revokedAt: new Date() },
-      });
-      await tx.refreshToken.create({
-        data: {
-          tenantId: parsed.tenantId,
-          userId: stored.userId,
-          tokenHash: next.hash,
-          expiresAt: next.expiresAt,
-          ip: meta.ip ?? null,
-          userAgent: meta.userAgent ?? stored.userAgent,
-        },
-      });
+        const next = this.tokens.createRefreshToken(parsed.tenantId);
+        const claimed = await tx.refreshToken.updateMany({
+          where: { id: stored.id, revokedAt: null, expiresAt: { gt: new Date() } },
+          data: { revokedAt: new Date() },
+        });
+        if (claimed.count === 0) return null;
+        await tx.refreshToken.create({
+          data: {
+            tenantId: parsed.tenantId,
+            userId: stored.userId,
+            tokenHash: next.hash,
+            expiresAt: next.expiresAt,
+            ip: meta.ip ?? null,
+            userAgent: meta.userAgent ?? stored.userAgent,
+          },
+        });
 
-      const tenant = await tx.tenant.findUniqueOrThrow({
-        where: { id: parsed.tenantId },
-        select: tenantSelect,
-      });
+        const tenant = await tx.tenant.findUniqueOrThrow({
+          where: { id: parsed.tenantId },
+          select: tenantSelect,
+        });
 
-      return {
-        user,
-        tenant,
-        refreshToken: next.token,
-        features: await this.features.read(tx, tenant.id, tenant.businessType),
-      };
-    });
+        return {
+          user,
+          tenant,
+          refreshToken: next.token,
+          features: await this.features.read(tx, tenant.id, tenant.businessType),
+        };
+      },
+      { timeout: 15000 },
+    );
 
     if (!rotated) {
       throw new UnauthorizedException("Refresh token expired or revoked");

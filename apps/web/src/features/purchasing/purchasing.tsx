@@ -16,8 +16,16 @@ import { success, confirmArchive } from "@/lib/notifications";
 import { Suppliers, SupplierDialog } from "./suppliers";
 import { SupplierLedger } from "./ledger";
 import { ChequeTable, PaymentForm, chequeStatus, usePaymentDay } from "./payments";
-import { OrderItemsTable, ReceiptStockTable, ReturnStockForm } from "./stock-tables";
-import { day, due, type Batch, type Snapshot, type Supplier, type Order } from "./types";
+import { GoodsReceiptsTable, OrderItemsTable, ReturnStockForm } from "./stock-tables";
+import {
+  day,
+  due,
+  type Batch,
+  type Snapshot,
+  type Supplier,
+  type Order,
+  type Receipt,
+} from "./types";
 
 const messages = {
   supplier: "Supplier saved",
@@ -28,10 +36,12 @@ const messages = {
   return: "Purchase return posted",
   pay: "Payment recorded",
   clearCheque: "Cheque marked as cleared",
+  correctStock: "Stock entry updated",
+  removeBatch: "Batch removed and supplier balance updated",
+  voidReceipt: "Receipt removed and stock reversed",
 };
 const tabs = ["Suppliers", "Orders", "Returns", "Payments"] as const;
 type Tab = (typeof tabs)[number] | "Ledger" | "Goods receipts";
-const money = (n: number) => formatPKR(BigInt(n));
 export function Purchasing({
   initialTab = "Suppliers",
   onlyTab,
@@ -67,6 +77,7 @@ function Workspace({
 }) {
   const router = useRouter();
   const { tenant, activeBranch } = useSession();
+  const wholesale = tenant?.businessType === "WHOLESALE";
   const url = "/purchasing/" + branchId;
   const today = usePaymentDay();
   const [data, setData] = useState<Snapshot>();
@@ -75,6 +86,10 @@ function Workspace({
   const [editing, edit] = useState<Supplier | null>();
   const [order, setOrder] = useState<Order>();
   const [creating, create] = useState(false);
+  const [correction, setCorrection] = useState<
+    | { action: "correctStock" | "removeBatch"; batch: Batch }
+    | { action: "voidReceipt"; receipt: Receipt }
+  >();
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
 
@@ -98,6 +113,7 @@ function Workspace({
     edit(undefined);
     setOrder(undefined);
     create(false);
+    setCorrection(undefined);
     fail("");
 
     setFile(undefined);
@@ -110,6 +126,13 @@ function Workspace({
     try {
       const result = await request<{ id: string }>(url, {
         body: { action, supplierId: supplier?.id, ...values },
+        timeoutMs:
+          action === "receive" ||
+          action === "correctStock" ||
+          action === "removeBatch" ||
+          action === "voidReceipt"
+            ? 30000
+            : undefined,
       });
       if (action === "supplier") select(result.id);
       if (action === "archive") select("");
@@ -127,7 +150,12 @@ function Workspace({
   const orders = data?.orders.filter((o) => o.supplierId === supplier?.id) ?? [];
   const receipts = data?.receipts.filter((r) => r.supplierId === supplier?.id) ?? [];
   const receiptNumbers = new Map(receipts.map((receipt) => [receipt.id, receipt.number]));
-  const batches = data?.batches.filter((batch) => receiptNumbers.has(batch.item.grnId)) ?? [];
+  const activeReceipts = receipts.filter((receipt) => receipt.status !== "VOID");
+  const activeReceiptIds = new Set(activeReceipts.map((receipt) => receipt.id));
+  const batches =
+    data?.batches.filter(
+      (batch) => batch.item.packs > 0 && activeReceiptIds.has(batch.item.grnId),
+    ) ?? [];
   const batchesByReceipt = new Map<string, Batch[]>();
   if (tab === "Goods receipts") {
     for (const batch of batches) {
@@ -160,7 +188,9 @@ function Workspace({
     lock(true);
     fail("");
     try {
-      setFile(await orderPdf(po, supplier, [tenant?.name, activeBranch?.name].join(" · ")));
+      setFile(
+        await orderPdf(po, supplier, [tenant?.name, activeBranch?.name].join(" · "), wholesale),
+      );
       success("Purchase order PDF ready");
     } catch {
       fail("Could not create PDF");
@@ -195,7 +225,9 @@ function Workspace({
           </Button>
         )}
       </header>
-      {error && !creating && editing === undefined && <Alert tone="danger">{error}</Alert>}
+      {error && !creating && !correction && editing === undefined && (
+        <Alert tone="danger">{error}</Alert>
+      )}
       {dueCheques + overdueCheques > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-soft bg-warning-50 px-4 py-3">
           <p role="status" className="text-small text-charcoal-900">
@@ -351,7 +383,7 @@ function Workspace({
                       <p className="text-small">
                         {day(po.createdAt)} · FY {po.fiscalYear}
                       </p>
-                      <OrderItemsTable order={po} />
+                      <OrderItemsTable order={po} wholesale={wholesale} />
                       {po.status === "DRAFT" ? (
                         <Button onClick={() => save("approve", { orderId: po.id })}>Approve</Button>
                       ) : (
@@ -374,34 +406,26 @@ function Workspace({
                       )}
                     </article>
                   ))}
-                {receive && !receipts.length && <p>No receipts yet.</p>}
-                {receive &&
-                  receipts.map((r) => (
-                    <article key={r.id} className="space-y-2 border-t border-line-soft pt-4">
-                      <h3 className="font-bold">
-                        {r.number}{" "}
-                        <Badge
-                          tone={
-                            r.status === "PAID"
-                              ? "success"
-                              : r.status === "PARTIAL"
-                                ? "warning"
-                                : "danger"
-                          }
-                        >
-                          {r.status}
-                        </Badge>
-                      </h3>
-                      <p>
-                        {day(r.createdAt)} · Total {money(r.totalPaisa)} · Paid {money(r.paidPaisa)}{" "}
-                        · Returned {money(r.returnedPaisa)} · Due {money(due(r))}
-                      </p>
-                      <ReceiptStockTable
-                        number={r.number}
-                        batches={batchesByReceipt.get(r.id) ?? []}
-                      />
-                    </article>
-                  ))}
+                {receive && (
+                  <GoodsReceiptsTable
+                    key={supplier.id}
+                    receipts={activeReceipts}
+                    batchesByReceipt={batchesByReceipt}
+                    wholesale={wholesale}
+                    onEdit={(batch) => {
+                      fail("");
+                      setCorrection({ action: "correctStock", batch });
+                    }}
+                    onRemove={(batch) => {
+                      fail("");
+                      setCorrection({ action: "removeBatch", batch });
+                    }}
+                    onVoid={(receipt) => {
+                      fail("");
+                      setCorrection({ action: "voidReceipt", receipt });
+                    }}
+                  />
+                )}
               </>
             )}
 
@@ -428,6 +452,7 @@ function Workspace({
                 key={supplier.id}
                 batches={batches}
                 receiptNumbers={receiptNumbers}
+                wholesale={wholesale}
                 onSubmit={(values) => void save("return", values)}
               />
             )}
@@ -484,9 +509,64 @@ function Workspace({
           <p className="text-small text-charcoal-600">
             {supplier.name} · {activeBranch?.name}
           </p>
-          <Lines order={order} receive={receive} />
+          <Lines order={order} receive={receive} wholesale={wholesale} />
         </PurchaseDialog>
       )}
+      {correction &&
+        supplier &&
+        (correction.action === "correctStock" ? (
+          <PurchaseDialog
+            wide
+            title={`Edit batch ${correction.batch.batchNo}`}
+            submitLabel="Save changes"
+            busy={busy}
+            error={error}
+            onClose={() => open(tab)}
+            onSubmit={(form) =>
+              void save("correctStock", {
+                batchId: correction.batch.id,
+                line: readLines(form, true)[0],
+              })
+            }
+          >
+            <Lines batch={correction.batch} receive wholesale={wholesale} />
+          </PurchaseDialog>
+        ) : correction.action === "removeBatch" ? (
+          <PurchaseDialog
+            title={`Remove batch ${correction.batch.batchNo}?`}
+            submitLabel="Remove batch"
+            destructive
+            busy={busy}
+            error={error}
+            onClose={() => open(tab)}
+            onSubmit={() => void save("removeBatch", { batchId: correction.batch.id })}
+          >
+            <p>
+              This removes the batch from available stock and deducts its cost from the supplier
+              balance. Removing the last batch also removes the receipt from the stock list.
+            </p>
+          </PurchaseDialog>
+        ) : (
+          "receipt" in correction && (
+            <PurchaseDialog
+              title={`Remove ${correction.receipt.number}?`}
+              submitLabel="Remove receipt"
+              destructive
+              busy={busy}
+              error={error}
+              onClose={() => open(tab)}
+              onSubmit={() => void save("voidReceipt", { grnId: correction.receipt.id })}
+            >
+              <p>
+                This removes every batch on this receipt from available stock and reverses the
+                supplier balance.
+              </p>
+              {correction.receipt.orderId && (
+                <p>The linked purchase order will reopen for receiving.</p>
+              )}
+            </PurchaseDialog>
+          )
+        ))}
       {editing !== undefined && (
         <SupplierDialog
           editing={editing}

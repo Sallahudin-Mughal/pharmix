@@ -1,15 +1,30 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { formatPKR } from "@pharmix/shared";
-import { request, messageOf } from "@/lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  formatPKR,
+  isWholesalePack,
+  formatWholesaleBoxes,
+  wholesaleBoxFactor,
+  wholesalePackKind,
+  type WholesaleInvoiceDetails,
+  type WholesaleInvoiceDocument,
+} from "@pharmix/shared";
+import { ApiError, request, messageOf } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
+import { EyeIcon, PencilIcon, PrinterIcon, TrashIcon } from "@/components/ui/icons";
+import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { SearchField, useLocalSearch } from "@/components/ui/search-field";
+import { Switch } from "@/components/ui/switch";
 import { useSession } from "./session";
 import { WholesaleReturns } from "./wholesale-returns";
+import { WholesaleInvoicePaper } from "./wholesale-invoice-paper";
+import { Panel } from "../customer/panel";
 import { selectStyle } from "../catalog/data";
+import { success } from "@/lib/notifications";
 
 type Item = { medicineId: string; unit: string; quantity: number };
 type Medicine = {
@@ -19,25 +34,43 @@ type Medicine = {
   formula: string | null;
   strength: string;
   form: string;
+  unit: string;
   units: { name: string; factor: number }[];
+  availableStock: number;
 };
 type Saved = { id: string; number: string; totalPaisa: number; paidPaisa: number; status: string };
+type InvoiceAction = "view" | "edit" | "delete" | "print";
+const invoiceActions = [
+  { action: "view", label: "View", icon: EyeIcon },
+  { action: "edit", label: "Edit", icon: PencilIcon },
+  { action: "delete", label: "Delete", icon: TrashIcon },
+  { action: "print", label: "Print", icon: PrinterIcon },
+] as const;
+const printDetailFields = [
+  ["customerAddress", "Customer address", 400],
+  ["sellerLicence", "Seller licence number", 120],
+  ["remarks", "Remarks", 400],
+] as const;
 type Data = {
   customers: { id: string; name: string; phone: string; blocked: boolean }[];
   medicines: Medicine[];
-  recent: (Saved & { customer: { name: string }; createdAt: string })[];
+  recent: (Saved & { customer: { name: string } | null; createdAt: string; canDelete: boolean })[];
 };
 type Quote = {
-  version: string;
+  document?: WholesaleInvoiceDocument | null;
+  version: string | null;
+  issues?: { medicineId: string; message: string }[];
   subtotalPaisa: number;
   discountPaisa: number;
   totalPaisa: number;
   lines: {
+    medicineId?: string;
     list: string;
     scheme: string | null;
     paidUnits: number;
     bonus: number;
     rate: number;
+    packRatePaisa?: number | null;
     discount: number;
     total: number;
   }[];
@@ -53,7 +86,18 @@ type Quote = {
   canOverride: boolean;
 };
 
-const money = (paisa: number) => formatPKR(BigInt(paisa));
+type Preview = { key: string } & ({ quote: Quote } | { error: string });
+
+const money = (paisa: number | bigint) => formatPKR(BigInt(paisa));
+const previewDelayMs = 250;
+const validQuantity = ({ quantity }: Item) =>
+  Number.isInteger(quantity) && quantity >= 1 && quantity <= 100000;
+const emptyDetails: WholesaleInvoiceDetails = {
+  customerAddress: "",
+  sellerLicence: "",
+  remarks: "",
+  warrantyTerms: "",
+};
 const medicineName = (medicine: Medicine) =>
   [medicine.brand, medicine.strength, medicine.form].filter(Boolean).join(" ");
 
@@ -106,12 +150,18 @@ export function Wholesale() {
 }
 
 function Workspace({ branchId }: { branchId: string }) {
+  const { can } = useSession();
+  const canManageInvoices = can("customer.manage");
   const path = "/wholesale/" + branchId;
   const [data, setData] = useState<Data>();
   const [customerId, setCustomer] = useState("");
   const [items, setItems] = useState<Item[]>([]);
-  const [quote, setQuote] = useState<Quote>();
+  const [hasWarranty, setWarranty] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
+  const [quoteRevision, refreshQuote] = useState(0);
   const [saved, setSaved] = useState<Saved>();
+  const [invoiceAction, setInvoiceAction] = useState<{ sale: Saved; action: InvoiceAction }>();
+  const [details, setDetails] = useState(emptyDetails);
   const [payment, setPayment] = useState<"CREDIT" | "CASH">("CREDIT");
   const [overrideCredit, setOverride] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -119,11 +169,40 @@ function Workspace({ branchId }: { branchId: string }) {
   const [revision, refresh] = useState(0);
   const requestId = useRef("");
   const search = useLocalSearch();
+  const quotableItems = useMemo(() => items.filter(validQuantity), [items]);
+  const invalidQuantity = quotableItems.length !== items.length;
+  const canPreview = Boolean(customerId && quotableItems.length);
+  const draftKey = JSON.stringify([customerId, items, quoteRevision]);
+  const currentPreview = preview?.key === draftKey ? preview : undefined;
+  const quote = currentPreview && "quote" in currentPreview ? currentPreview.quote : undefined;
+  const quoteError = currentPreview && "error" in currentPreview ? currentPreview.error : undefined;
+  const hasItemIssues = invalidQuantity || Boolean(quote?.issues?.length);
+  const linesByMedicine = new Map(
+    quote?.lines.map((line, index) => [line.medicineId ?? quotableItems[index]?.medicineId, line]),
+  );
+  const issuesByMedicine = new Map(
+    quote?.issues?.map((issue) => [issue.medicineId, issue.message]),
+  );
+  const displayedTotals = quote?.lines.length ? quote : undefined;
+  const invoiceDetails = { ...details, warrantyTerms: hasWarranty ? details.warrantyTerms : "" };
+  const needsPrintApi =
+    quote &&
+    !hasItemIssues &&
+    !quote.document &&
+    (hasWarranty || Object.values(invoiceDetails).some((value) => value.trim()));
   useEffect(() => {
     let active = true;
     request<Data>(path)
       .then((result) => {
-        if (active) setData(result);
+        if (active) {
+          setData({
+            ...result,
+            medicines: result.medicines.map((medicine) => ({
+              ...medicine,
+              units: medicine.units.filter((unit) => isWholesalePack(unit.name)),
+            })),
+          });
+        }
       })
       .catch((cause) => {
         if (active) setError(messageOf(cause, "Could not load wholesale invoicing"));
@@ -133,8 +212,37 @@ function Workspace({ branchId }: { branchId: string }) {
     };
   }, [path, revision]);
 
+  useEffect(() => {
+    if (!canPreview) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      request<Quote>(path + "/quote", {
+        timeoutMs: 30000,
+        body: {
+          customerId,
+          items: quotableItems,
+        },
+      })
+        .then((quote) => {
+          if (active) setPreview({ key: draftKey, quote });
+        })
+        .catch((cause) => {
+          if (active) {
+            setPreview({
+              key: draftKey,
+              error: messageOf(cause, "Could not calculate the invoice"),
+            });
+          }
+        });
+    }, previewDelayMs);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [canPreview, customerId, draftKey, path, quotableItems]);
+
   function invalidate() {
-    setQuote(undefined);
+    setPreview(undefined);
     setOverride(false);
     setError("");
     setSaved(undefined);
@@ -146,39 +254,36 @@ function Workspace({ branchId }: { branchId: string }) {
     setItems(next);
   }
 
-  async function preview() {
-    setBusy(true);
-    invalidate();
-    try {
-      setQuote(await request<Quote>(path + "/quote", { body: { customerId, items } }));
-    } catch (cause) {
-      setError(messageOf(cause, "Could not preview the invoice"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function save() {
-    if (!quote) return;
+    if (busy || !quote?.version || hasItemIssues || needsPrintApi) return;
     requestId.current ||= crypto.randomUUID();
     setBusy(true);
     setError("");
     try {
       const result = await request<Saved>(path + "/checkout", {
+        timeoutMs: 30000,
         body: {
-          invoice: { customerId, items },
+          invoice: { customerId, items: items.map((item) => ({ ...item, warranty: hasWarranty })) },
           version: quote.version,
           requestId: requestId.current,
           payment,
           overrideCredit,
+          details: invoiceDetails,
         },
       });
       invalidate();
       setSaved(result);
+      setInvoiceAction({ sale: result, action: "print" });
       setItems([]);
+      setWarranty(false);
+      setDetails({ ...emptyDetails, sellerLicence: details.sellerLicence });
       refresh((count) => count + 1);
     } catch (cause) {
       setError(messageOf(cause, "Could not save the invoice"));
+      if (cause instanceof ApiError && (cause.status === 409 || cause.status === 400)) {
+        setOverride(false);
+        refreshQuote((revision) => revision + 1);
+      }
     } finally {
       setBusy(false);
     }
@@ -216,9 +321,14 @@ function Workspace({ branchId }: { branchId: string }) {
         Invoices in this phase are recorded before tax. FBR posting is unavailable.
       </p>
       {saved && (
-        <p role="status" className="rounded-xl border border-line-soft bg-white p-4 font-semibold">
-          Invoice {saved.number} saved · {money(saved.totalPaisa)}
-        </p>
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-white p-4">
+          <p role="status" className="font-semibold">
+            Invoice {saved.number} saved · {money(saved.totalPaisa)}
+          </p>
+          <Button variant="mist" onClick={() => setInvoiceAction({ sale: saved, action: "print" })}>
+            Print invoice
+          </Button>
+        </section>
       )}
       {error && <Alert tone="danger">{error}</Alert>}
       {!data &&
@@ -236,29 +346,42 @@ function Workspace({ branchId }: { branchId: string }) {
         ))}
       {data && (
         <fieldset disabled={busy} className="surface min-w-0 space-y-5 p-4 sm:p-6">
-          <label className="block max-w-lg text-small font-semibold">
-            Customer{" "}
-            <span aria-hidden="true" className="text-danger-500">
-              *
-            </span>
-            <select
-              className={selectStyle}
-              value={customerId}
-              onChange={(event) => {
-                setCustomer(event.target.value);
-                invalidate();
-              }}
-            >
-              <option value="">Select a customer</option>
-              {data.customers.map((customer) => (
-                <option key={customer.id} value={customer.id} disabled={customer.blocked}>
-                  {customer.name}
-                  {customer.phone && " · " + customer.phone}
-                  {customer.blocked && " · Blocked"}
-                </option>
-              ))}
-            </select>
-          </label>
+          <section
+            className="flex flex-wrap items-end gap-4"
+            aria-label="Invoice customer and warranty"
+          >
+            <label className="block w-full max-w-lg text-small font-semibold sm:flex-1">
+              Customer{" "}
+              <span aria-hidden="true" className="text-danger-500">
+                *
+              </span>
+              <select
+                className={selectStyle}
+                value={customerId}
+                onChange={(event) => {
+                  setCustomer(event.target.value);
+                  setDetails((current) => ({ ...current, customerAddress: "" }));
+                  invalidate();
+                }}
+              >
+                <option value="">Select a customer</option>
+                {data.customers.map((customer) => (
+                  <option key={customer.id} value={customer.id} disabled={customer.blocked}>
+                    {customer.name}
+                    {customer.phone && " · " + customer.phone}
+                    {customer.blocked && " · Blocked"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <section className="flex h-11 items-center rounded-md border border-line-soft px-3">
+              <Switch
+                label="Invoice warranty"
+                checked={hasWarranty}
+                onCheckedChange={setWarranty}
+              />
+            </section>
+          </section>
           {customerId && (
             <>
               <div className="space-y-2">
@@ -270,24 +393,55 @@ function Workspace({ branchId }: { branchId: string }) {
                 />
                 {search.term && (
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {matches.map((medicine) => (
-                      <Button
-                        key={medicine.id}
-                        variant="mist"
-                        disabled={items.length >= 50 || !medicine.units.length}
-                        onClick={() => {
-                          const unit = medicine.units[0];
-                          if (unit)
-                            update([
-                              ...items,
-                              { medicineId: medicine.id, unit: unit.name, quantity: 1 },
-                            ]);
-                          search.search("");
-                        }}
-                      >
-                        Add {medicineName(medicine)}
-                      </Button>
-                    ))}
+                    {matches.map((medicine) => {
+                      const unit = medicine.units[0];
+                      const available = Math.floor(medicine.availableStock / (unit?.factor ?? 1));
+                      const outOfStock = available === 0;
+                      const pack = unit && wholesalePackKind(unit.name);
+                      const stockLabel = outOfStock
+                        ? "Out of stock"
+                        : !pack
+                          ? "Set up Box or Carton"
+                          : `${available.toLocaleString("en-PK")} ${pack === "Box" ? (available === 1 ? "box" : "boxes") : available === 1 ? "carton" : "cartons"} available`;
+                      return (
+                        <Button
+                          key={medicine.id}
+                          variant="mist"
+                          disabled={items.length >= 50 || !unit || outOfStock}
+                          className={
+                            outOfStock
+                              ? "h-auto min-h-11 justify-between gap-3 border-danger-500 bg-danger-50 py-2 text-left disabled:opacity-100"
+                              : "h-auto min-h-11 justify-between gap-3 py-2 text-left"
+                          }
+                          onClick={() => {
+                            if (unit)
+                              update([
+                                ...items,
+                                {
+                                  medicineId: medicine.id,
+                                  unit: unit.name,
+                                  quantity: 1,
+                                },
+                              ]);
+                            search.search("");
+                          }}
+                        >
+                          <strong className="min-w-0 font-semibold">
+                            {unit && !outOfStock ? "Add " : ""}
+                            {medicineName(medicine)}
+                          </strong>
+                          <small
+                            className={
+                              outOfStock
+                                ? "shrink-0 text-xs font-semibold text-danger-500"
+                                : "shrink-0 text-xs font-semibold text-charcoal-600"
+                            }
+                          >
+                            {stockLabel}
+                          </small>
+                        </Button>
+                      );
+                    })}
                     {!matches.length && <p className="text-small">No matching medicines to add.</p>}
                   </div>
                 )}
@@ -299,11 +453,11 @@ function Workspace({ branchId }: { branchId: string }) {
                     <tr>
                       {[
                         "Medicine",
-                        "Unit",
+                        "Box / Carton",
                         "Quantity",
-                        "Rate per base unit",
+                        "Rate per box / carton",
                         "Discount",
-                        "Bonus units",
+                        "Bonus packs",
                         "Line total",
                         "Actions",
                       ].map((label) => (
@@ -316,7 +470,12 @@ function Workspace({ branchId }: { branchId: string }) {
                   <tbody className="divide-y divide-line-soft">
                     {items.map((item, index) => {
                       const medicine = medicines.get(item.medicineId)!;
-                      const line = quote?.lines[index];
+                      const line = linesByMedicine.get(item.medicineId);
+                      const rowIssue = validQuantity(item)
+                        ? issuesByMedicine.get(item.medicineId)
+                        : "Enter a whole quantity from 1 to 100,000.";
+                      const pack = medicine.units.find((unit) => unit.name === item.unit);
+                      const boxFactor = wholesaleBoxFactor(medicine.unit, medicine.units);
                       function edit(changes: Partial<Item>) {
                         update(
                           items.map((row, rowIndex) =>
@@ -325,12 +484,17 @@ function Workspace({ branchId }: { branchId: string }) {
                         );
                       }
                       return (
-                        <tr key={item.medicineId}>
+                        <tr key={item.medicineId} className={rowIssue ? "bg-danger-50" : undefined}>
                           <th scope="row" className="min-w-40 px-3 py-3">
                             {medicineName(medicine)}
                             {line && (
                               <span className="block text-xs font-normal text-charcoal-600">
                                 {[line.list, line.scheme].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                            {rowIssue && (
+                              <span className="mt-1 block text-xs font-medium text-danger-500">
+                                {rowIssue}
                               </span>
                             )}
                           </th>
@@ -343,8 +507,12 @@ function Workspace({ branchId }: { branchId: string }) {
                             >
                               {medicine.units.map((unit) => (
                                 <option key={unit.name} value={unit.name}>
-                                  {unit.name}
-                                  {unit.factor > 1 ? " × " + unit.factor : ""}
+                                  {wholesalePackKind(unit.name)}
+                                  {wholesalePackKind(unit.name) === "Carton" &&
+                                  boxFactor &&
+                                  unit.factor % boxFactor === 0
+                                    ? ` × ${unit.factor / boxFactor} boxes`
+                                    : ""}
                                 </option>
                               ))}
                             </select>
@@ -361,12 +529,24 @@ function Workspace({ branchId }: { branchId: string }) {
                             />
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
-                            {line ? money(line.rate) : "—"}
+                            {line && pack
+                              ? line.packRatePaisa === null
+                                ? "Varies by batch"
+                                : money(
+                                    line.packRatePaisa ?? BigInt(line.rate) * BigInt(pack.factor),
+                                  )
+                              : "-"}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
                             {line ? money(line.discount) : "—"}
                           </td>
-                          <td className="px-3 py-3">{line?.bonus ?? "—"}</td>
+                          <td className="px-3 py-3">
+                            {line
+                              ? line.bonus
+                                ? formatWholesaleBoxes(line.bonus, boxFactor)
+                                : "0"
+                              : "—"}
+                          </td>
                           <td className="whitespace-nowrap px-3 py-3 font-semibold">
                             {line ? money(line.total) : "—"}
                           </td>
@@ -375,9 +555,11 @@ function Workspace({ branchId }: { branchId: string }) {
                               size="sm"
                               variant="ghost"
                               aria-label={"Remove " + medicineName(medicine)}
+                              title="Remove medicine"
+                              className="px-2 text-danger-500"
                               onClick={() => update(items.filter((_, i) => i !== index))}
                             >
-                              Remove
+                              <TrashIcon aria-hidden="true" className="size-4" />
                             </Button>
                           </td>
                         </tr>
@@ -391,37 +573,98 @@ function Workspace({ branchId }: { branchId: string }) {
                   </p>
                 )}
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-small text-charcoal-600">{items.length} / 50 items</span>
-                <Button
-                  variant="mist"
-                  disabled={
-                    !items.length ||
-                    items.some(
-                      (item) =>
-                        !Number.isInteger(item.quantity) ||
-                        item.quantity < 1 ||
-                        item.quantity > 100000,
-                    )
-                  }
-                  onClick={() => void preview()}
-                >
-                  Preview invoice
-                </Button>
-              </div>
+              <p className="text-small text-charcoal-600">{items.length} / 50 items</p>
             </>
           )}
-          {quote && (
-            <div className="space-y-3 rounded-xl border border-line-soft bg-cobalt-50 p-4">
-              <dl className="grid gap-3 text-small sm:grid-cols-3">
+          {customerId && items.length > 0 && (
+            <section
+              aria-label="Invoice preview"
+              className="space-y-3 rounded-xl border border-line-soft bg-cobalt-50 p-4"
+            >
+              <h2 className="text-h3 font-bold">Invoice preview</h2>
+              <details className="rounded-lg border border-line-soft bg-white p-3">
+                <summary className="cursor-pointer text-small font-semibold">
+                  Invoice details
+                </summary>
+                <section className="mt-3 grid gap-3 sm:grid-cols-2" aria-label="Invoice details">
+                  {printDetailFields.map(([key, label, maxLength]) => (
+                    <Field
+                      key={key}
+                      label={label}
+                      maxLength={maxLength}
+                      value={details[key]}
+                      onChange={(event) =>
+                        setDetails((current) => ({ ...current, [key]: event.target.value }))
+                      }
+                    />
+                  ))}
+                  {hasWarranty && (
+                    <label className="block text-small font-semibold sm:col-span-2">
+                      Warranty terms
+                      <textarea
+                        className={selectStyle}
+                        rows={3}
+                        maxLength={1000}
+                        value={details.warrantyTerms}
+                        onChange={(event) => {
+                          const warrantyTerms = event.target.value;
+                          setDetails((current) => ({ ...current, warrantyTerms }));
+                        }}
+                      />
+                    </label>
+                  )}
+                </section>
+              </details>
+              {!hasItemIssues && quote?.document && (
+                <WholesaleInvoicePaper
+                  invoice={{
+                    ...quote.document,
+                    details: invoiceDetails,
+                    lines: quote.document.lines.map((line) => ({ ...line, warranty: hasWarranty })),
+                    paidAtIssuePaisa: payment === "CASH" ? quote.totalPaisa : 0,
+                  }}
+                />
+              )}
+              <p role="status" className="text-small text-charcoal-600">
+                {canPreview && !quote && !quoteError ? "Calculating invoice…" : null}
+              </p>
+              {hasItemIssues && (
+                <Alert tone="danger">
+                  Fix the highlighted items to save this invoice. The amounts shown are for ready
+                  items only.
+                </Alert>
+              )}
+              {quoteError && (
+                <>
+                  <Alert tone="danger">{quoteError}</Alert>
+                  <Button
+                    variant="mist"
+                    size="sm"
+                    onClick={() => refreshQuote((revision) => revision + 1)}
+                  >
+                    Retry calculation
+                  </Button>
+                </>
+              )}
+              {needsPrintApi && (
+                <Alert tone="danger">
+                  The updated API is required to save invoice details and warranty selections.
+                </Alert>
+              )}
+              <dl aria-live="polite" className="grid gap-3 text-small sm:grid-cols-3">
                 {[
-                  ["Subtotal", quote.subtotalPaisa],
-                  ["Trade discount", quote.discountPaisa],
-                  ["Total before tax", quote.totalPaisa],
+                  ["Subtotal", displayedTotals?.subtotalPaisa],
+                  ["Trade discount", displayedTotals?.discountPaisa],
+                  [
+                    hasItemIssues ? "Ready items total" : "Total before tax",
+                    displayedTotals?.totalPaisa,
+                  ],
                 ].map(([label, value]) => (
                   <div key={label}>
                     <dt>{label}</dt>
-                    <dd className="text-lg font-bold tabular-nums">{money(Number(value))}</dd>
+                    <dd className="text-lg font-bold tabular-nums">
+                      {value === undefined ? "—" : money(Number(value))}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -439,13 +682,13 @@ function Workspace({ branchId }: { branchId: string }) {
                   <option value="CASH">Paid in cash</option>
                 </select>
               </label>
-              {quote.credit.warnings.map((warning) => (
+              {quote?.credit.warnings.map((warning) => (
                 <p key={warning}>{warning}</p>
               ))}
-              {quote.credit.blocked && (
+              {quote?.credit.blocked && (
                 <Alert tone="danger">Unblock this customer before billing.</Alert>
               )}
-              {creditWarning && !quote.credit.blocked && (
+              {quote && creditWarning && !quote.credit.blocked && (
                 <Alert tone="danger">
                   {quote.credit.license.state === "EXPIRED" ? "Drug licence expired. " : ""}
                   {payment === "CREDIT" && quote.credit.overduePaisa > 0 ? "Overdue balance. " : ""}
@@ -456,7 +699,7 @@ function Workspace({ branchId }: { branchId: string }) {
                     : ""}
                 </Alert>
               )}
-              {creditWarning && quote.canOverride && !quote.credit.blocked && (
+              {quote && creditWarning && quote.canOverride && !quote.credit.blocked && (
                 <label className="flex items-center gap-2 text-small">
                   <input
                     type="checkbox"
@@ -466,12 +709,15 @@ function Workspace({ branchId }: { branchId: string }) {
                   Approve credit or licence override
                 </label>
               )}
-              {quote.fbrRequired && (
+              {quote?.fbrRequired && (
                 <Alert tone="danger">This pharmacy requires FBR support before posting.</Alert>
               )}
               <Button
                 onClick={() => void save()}
                 disabled={
+                  !quote?.version ||
+                  hasItemIssues ||
+                  Boolean(needsPrintApi) ||
                   quote.fbrRequired ||
                   quote.credit.blocked ||
                   Boolean(creditWarning && (!quote.canOverride || !overrideCredit)) ||
@@ -480,35 +726,258 @@ function Workspace({ branchId }: { branchId: string }) {
               >
                 Save invoice
               </Button>
-            </div>
+            </section>
           )}
         </fieldset>
       )}
-      {!!data?.recent.length && (
-        <section className="surface space-y-3 p-4 sm:p-6">
-          <h2 className="text-h3 font-bold">Recent wholesale invoices</h2>
-          <ul className="divide-y divide-line-soft">
-            {data.recent.map((invoice) => (
-              <li
-                className="flex flex-wrap items-center justify-between gap-2 py-3 text-small"
-                key={invoice.id}
-              >
-                <div>
-                  <strong>{invoice.number}</strong>
-                  <p>
-                    {invoice.customer.name} ·{" "}
-                    {new Date(invoice.createdAt).toLocaleDateString("en-PK")}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <strong>{money(invoice.totalPaisa)}</strong>
-                  <p>{invoice.paidPaisa === invoice.totalPaisa ? "Paid" : "On credit"}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+      {data && (
+        <section
+          className="surface space-y-4 p-4 sm:p-6"
+          aria-labelledby="saved-wholesale-invoices"
+        >
+          <h2 id="saved-wholesale-invoices" className="text-h3 font-bold">
+            Saved invoices
+          </h2>
+          {data.recent.length ? (
+            <ul className="space-y-2">
+              {data.recent.map((invoice) => (
+                <li
+                  className="grid min-w-0 gap-3 rounded-lg border border-line-soft bg-white px-4 py-3 motion-safe:transition-colors hover:border-cobalt-200 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                  key={invoice.id}
+                >
+                  <header className="min-w-0">
+                    <p className="break-words font-semibold tabular-nums text-charcoal-900">
+                      {invoice.number}
+                    </p>
+                    <p className="break-words text-small text-charcoal-600">
+                      {invoice.customer?.name ?? "Customer"} ·{" "}
+                      <time dateTime={invoice.createdAt}>
+                        {new Date(invoice.createdAt).toLocaleDateString("en-PK")}
+                      </time>
+                    </p>
+                  </header>
+                  <section
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:justify-end"
+                    aria-label={`Total and actions for ${invoice.number}`}
+                  >
+                    <p className="flex flex-wrap items-center justify-end gap-2 sm:min-w-36">
+                      <strong className="whitespace-nowrap tabular-nums text-charcoal-900">
+                        {money(invoice.totalPaisa)}
+                      </strong>
+                      <Badge tone={invoice.status === "PAID" ? "success" : "warning"}>
+                        {invoice.status === "PAID"
+                          ? "Paid"
+                          : invoice.status === "PARTIAL"
+                            ? "Part paid"
+                            : "On credit"}
+                      </Badge>
+                    </p>
+                    <section
+                      className="flex flex-wrap items-center gap-2"
+                      aria-label="Invoice actions"
+                    >
+                      {invoiceActions.map(({ action, label, icon: Icon }) => {
+                        if (!canManageInvoices && (action === "edit" || action === "delete"))
+                          return null;
+                        const unavailable = action === "delete" && !invoice.canDelete;
+                        return (
+                          <Button
+                            key={action}
+                            size="sm"
+                            variant="mist"
+                            className={`size-11 p-0 focus-visible:ring-2 focus-visible:ring-cobalt-600 motion-safe:active:scale-95 ${action === "delete" ? "text-danger-500 hover:border-danger-500 hover:bg-danger-50" : ""}`}
+                            aria-label={`${label} invoice ${invoice.number}`}
+                            title={
+                              unavailable
+                                ? "Delete is unavailable after payment, a return, or FBR posting"
+                                : `${label} invoice`
+                            }
+                            disabled={unavailable}
+                            onClick={() => setInvoiceAction({ sale: invoice, action })}
+                          >
+                            <Icon className="size-10" />
+                          </Button>
+                        );
+                      })}
+                    </section>
+                  </section>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-small text-charcoal-600">
+              Saved wholesale invoices will appear here.
+            </p>
+          )}
         </section>
       )}
+      {invoiceAction && (
+        <SavedInvoice
+          key={`${invoiceAction.sale.id}:${invoiceAction.action}`}
+          path={path}
+          {...invoiceAction}
+          close={() => setInvoiceAction(undefined)}
+          onChanged={() => {
+            setSaved(undefined);
+            refresh((count) => count + 1);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function SavedInvoice({
+  path,
+  sale,
+  action,
+  close,
+  onChanged,
+}: {
+  path: string;
+  sale: Saved;
+  action: InvoiceAction;
+  close: () => void;
+  onChanged: () => void;
+}) {
+  const [invoice, setInvoice] = useState<WholesaleInvoiceDocument>();
+  const [error, setError] = useState("");
+  const [revision, reload] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const url = `${path}/invoices/${sale.id}`;
+
+  useEffect(() => {
+    if (action === "delete") return;
+    let active = true;
+    request<WholesaleInvoiceDocument>(url)
+      .then((invoice) => {
+        if (active) setInvoice(invoice);
+      })
+      .catch((cause) => {
+        if (active) setError(messageOf(cause, "Could not load the invoice"));
+      });
+    return () => {
+      active = false;
+    };
+  }, [action, url, revision]);
+
+  async function change() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await request(
+        url,
+        action === "delete"
+          ? { method: "DELETE", timeoutMs: 30000 }
+          : { method: "PATCH", body: invoice?.details, timeoutMs: 30000 },
+      );
+      onChanged();
+      close();
+      success(action === "delete" ? "Invoice deleted" : "Invoice details updated");
+    } catch (cause) {
+      setError(messageOf(cause, "Could not update the invoice"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (action === "delete")
+    return (
+      <Panel
+        title={`Delete ${sale.number}?`}
+        busy={busy}
+        close={close}
+        footer={
+          <section className="flex justify-end gap-2">
+            <Button disabled={busy} variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button disabled={busy} className="bg-none bg-danger-500" onClick={() => void change()}>
+              {busy ? "Deleting…" : "Delete invoice"}
+            </Button>
+          </section>
+        }
+      >
+        <p>
+          This puts the sold stock back into its original batches and reverses{" "}
+          {money(sale.totalPaisa)} from the customer balance.
+        </p>
+        {error && <Alert tone="danger">{error}</Alert>}
+      </Panel>
+    );
+
+  return (
+    <Panel
+      title={`${action === "print" ? "Print invoice" : action === "edit" ? "Edit invoice" : "Invoice"} ${sale.number}`}
+      close={close}
+      busy={busy}
+      wide={action !== "edit"}
+    >
+      {invoice && action === "edit" ? (
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void change();
+          }}
+        >
+          <fieldset disabled={busy} className="space-y-3">
+            {printDetailFields.map(([key, label, maxLength]) => (
+              <Field
+                key={key}
+                label={label}
+                maxLength={maxLength}
+                value={invoice.details[key]}
+                onChange={(event) =>
+                  setInvoice({
+                    ...invoice,
+                    details: { ...invoice.details, [key]: event.target.value },
+                  })
+                }
+              />
+            ))}
+            {invoice.lines.some((line) => line.warranty) && (
+              <label className="block text-small font-semibold">
+                Warranty terms
+                <textarea
+                  className={selectStyle}
+                  maxLength={1000}
+                  rows={3}
+                  value={invoice.details.warrantyTerms}
+                  onChange={(event) =>
+                    setInvoice({
+                      ...invoice,
+                      details: { ...invoice.details, warrantyTerms: event.target.value },
+                    })
+                  }
+                />
+              </label>
+            )}
+            {error && <Alert tone="danger">{error}</Alert>}
+            <section className="flex justify-end">
+              <Button type="submit">{busy ? "Saving…" : "Save invoice details"}</Button>
+            </section>
+          </fieldset>
+        </form>
+      ) : invoice ? (
+        <WholesaleInvoicePaper invoice={invoice} showPrintOptions={action === "print"} />
+      ) : error ? (
+        <>
+          <Alert tone="danger">{error}</Alert>
+          <Button
+            variant="mist"
+            onClick={() => {
+              setError("");
+              reload((count) => count + 1);
+            }}
+          >
+            Retry
+          </Button>
+        </>
+      ) : (
+        <LoadingSkeleton label="Loading invoice" variant="form" rows={5} />
+      )}
+    </Panel>
   );
 }

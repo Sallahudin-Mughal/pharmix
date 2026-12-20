@@ -1,7 +1,12 @@
-import { formatPKR } from "@pharmix/shared";
+import { formatPKR, wholesaleBoxFactor } from "@pharmix/shared";
 import { day, type Order, type Supplier } from "./types";
 
-export async function orderPdf(order: Order, supplier: Supplier, pharmacy: string) {
+export async function orderPdf(
+  order: Order,
+  supplier: Supplier,
+  pharmacy: string,
+  wholesale = false,
+) {
   const { PDFDocument } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   const canvas = document.createElement("canvas");
@@ -39,7 +44,7 @@ export async function orderPdf(order: Order, supplier: Supplier, pharmacy: strin
       1040,
     );
     text("Medicine", 70, 380, 400, true);
-    text("Packs × size", 500, 380, 180, true);
+    text(wholesale ? "Boxes / cartons" : "Packs × size", 500, 380, 180, true);
     text("Pack cost", 700, 380, 175, true);
     text("Amount", 910, 380, 200, true);
     lines.slice(i, i + 15).forEach((line, j) => {
@@ -48,7 +53,15 @@ export async function orderPdf(order: Order, supplier: Supplier, pharmacy: strin
         amount = cost * BigInt(line.packs);
       total += amount;
       text(line.label, 70, y, 410);
-      text(line.packs + " × " + line.packSize, 500, y, 180);
+      const boxFactor = wholesaleBoxFactor(line.medicine?.unit, line.medicine?.units);
+      const packs = !wholesale
+        ? line.packs + " × " + line.packSize
+        : !boxFactor || line.packSize % boxFactor
+          ? "Legacy pack"
+          : line.packSize === boxFactor
+            ? `${line.packs} boxes`
+            : `${line.packs} cartons × ${line.packSize / boxFactor} boxes`;
+      text(packs, 500, y, 180);
       text(formatPKR(cost), 700, y, 180);
       text(formatPKR(amount), 910, y, 215);
     });

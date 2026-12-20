@@ -5,10 +5,10 @@ import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { Field, RequiredMark } from "@/components/ui/field";
 import { TrashIcon } from "@/components/ui/icons";
 import { catalog, selectStyle, labelStyle, type Page } from "../catalog/data";
-import { type Order, type Line } from "./types";
-import { fromPaisa } from "@pharmix/shared";
+import { day, type Order, type Line, type Batch } from "./types";
+import { fromPaisa, wholesaleBoxFactor } from "@pharmix/shared";
 
-function MedicinePicker({ line }: { line?: Line }) {
+function MedicinePicker({ line }: { line?: Pick<Line, "label" | "medicineId"> }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState<Page | null>();
   const [offset, setOffset] = useState(0);
@@ -85,6 +85,7 @@ export function readLines(data: FormData, receive: boolean) {
     packs: Number(field("packs", i)),
     packSize: Number(field("packSize", i)),
     packCostPaisa: field("cost", i),
+    ...(field("stockUnit", i) ? { stockUnit: field("stockUnit", i) } : {}),
     ...(receive
       ? {
           batchNo: field("batch", i),
@@ -96,7 +97,100 @@ export function readLines(data: FormData, receive: boolean) {
       : {}),
   }));
 }
-export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
+function PurchasePackFields({
+  line,
+  batch,
+  wholesale,
+}: {
+  line?: Line;
+  batch?: Batch;
+  wholesale: boolean;
+}) {
+  const batchFactor = wholesaleBoxFactor(batch?.medicine.unit, batch?.medicine.units);
+  const batchBoxes = batch && batchFactor ? batch.packSize / batchFactor : undefined;
+  const [unit, setUnit] = useState(
+    batchBoxes && Number.isInteger(batchBoxes) && batchBoxes > 1 ? "Carton" : "Box",
+  );
+  const boxFactor = wholesaleBoxFactor(line?.medicine?.unit, line?.medicine?.units);
+  const boxes = line && boxFactor ? line.packSize / boxFactor : undefined;
+  const wholePack = wholesale ? (line ? (boxes === 1 ? "Box" : "Carton") : unit) : "Carton";
+  return (
+    <>
+      {wholesale && !line ? (
+        <label className={labelStyle}>
+          Purchase unit <RequiredMark />
+          <select
+            name="stockUnit"
+            className={selectStyle}
+            value={unit}
+            onChange={(event) => setUnit(event.target.value)}
+          >
+            <option>Box</option>
+            <option>Carton</option>
+          </select>
+        </label>
+      ) : (
+        <input type="hidden" name="stockUnit" value="" />
+      )}
+      <Field
+        name="packs"
+        label={`Paid ${wholePack === "Box" ? "boxes" : "cartons"}`}
+        type="number"
+        required
+        min={1}
+        max={100000}
+        readOnly={!!line}
+        defaultValue={line?.packs ?? batch?.item.packs ?? 1}
+      />
+      {wholesale && line ? (
+        <>
+          <input type="hidden" name="packSize" value={line.packSize} />
+          {wholePack === "Carton" && (
+            <Field
+              label="Boxes per carton"
+              value={boxes && Number.isInteger(boxes) ? boxes : "Conversion required"}
+              readOnly
+            />
+          )}
+        </>
+      ) : wholesale && wholePack === "Box" ? (
+        <input name="packSize" type="hidden" value={1} />
+      ) : (
+        <Field
+          name="packSize"
+          label={wholesale ? "Boxes per carton" : "Packs per carton"}
+          type="number"
+          required
+          min={wholesale ? 2 : 1}
+          max={10000}
+          readOnly={!!line}
+          defaultValue={line?.packSize ?? (wholesale ? batchBoxes : batch?.packSize)}
+        />
+      )}
+      <Field
+        name="cost"
+        label={`Cost per ${wholePack.toLowerCase()} (Rs)`}
+        required
+        inputMode="decimal"
+        placeholder="e.g. 1,920.00"
+        readOnly={!!line}
+        defaultValue={line || batch ? fromPaisa(BigInt((line ?? batch)!.packCostPaisa)) : ""}
+      />
+    </>
+  );
+}
+
+export function Lines({
+  order,
+  batch,
+  receive,
+  wholesale,
+}: {
+  order?: Order;
+  batch?: Batch;
+  receive: boolean;
+  wholesale: boolean;
+}) {
   const [ids, setIds] = useState(order ? order.purchaseOrderItemRows.map((_, i) => i) : [0]);
   return (
     <>
@@ -119,54 +213,64 @@ export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
                 </Button>
               )}
             </div>
-            <MedicinePicker line={line} />
+            <MedicinePicker
+              line={
+                line ??
+                (batch && {
+                  medicineId: batch.medicineId,
+                  label: `${batch.medicine.brand} ${batch.medicine.strength}`,
+                })
+              }
+            />
             <div className="grid gap-3 sm:grid-cols-3">
-              <Field
-                name="packs"
-                label="Paid cartons"
-                type="number"
-                required
-                min={1}
-                max={100000}
-                readOnly={!!line}
-                defaultValue={line?.packs ?? 1}
-              />
-              <Field
-                name="packSize"
-                label="Packs per carton"
-                type="number"
-                required
-                min={1}
-                max={10000}
-                readOnly={!!line}
-                defaultValue={line?.packSize}
-              />
-              <Field
-                name="cost"
-                label="Cost per carton (Rs)"
-                required
-                inputMode="decimal"
-                readOnly={!!line}
-                defaultValue={line ? fromPaisa(BigInt(line.packCostPaisa)) : ""}
-              />
+              <PurchasePackFields line={line} batch={batch} wholesale={wholesale} />
               {receive && (
                 <>
-                  <Field name="batch" label="Batch number" required maxLength={150} />
-                  <Field name="expiry" label="Expiry" type="date" required />
+                  <Field
+                    name="batch"
+                    label="Batch number"
+                    required
+                    maxLength={150}
+                    defaultValue={batch?.batchNo}
+                  />
+                  <Field
+                    name="expiry"
+                    label="Expiry"
+                    type="date"
+                    required
+                    defaultValue={batch && day(batch.expiry)}
+                  />
                   <Field
                     name="bonus"
-                    label="Bonus cartons (optional)"
+                    label={
+                      wholesale
+                        ? "Bonus boxes / cartons (same purchase unit)"
+                        : "Bonus cartons (optional)"
+                    }
                     type="number"
                     min={0}
                     max={100000}
-                    defaultValue={0}
+                    defaultValue={batch?.item.bonus ?? 0}
                   />
-                  <Field name="mrp" label="MRP per carton (Rs)" required inputMode="decimal" />
                   <Field
-                    name="tp"
-                    label="Trade price per carton (Rs)"
+                    name="mrp"
+                    label={wholesale ? "MRP per purchase unit (Rs)" : "MRP per carton (Rs)"}
                     required
                     inputMode="decimal"
+                    placeholder="e.g. 2,750.00"
+                    defaultValue={batch && fromPaisa(BigInt(batch.mrpPaisa))}
+                  />
+                  <Field
+                    name="tp"
+                    label={
+                      wholesale
+                        ? "Trade price per purchase unit (Rs)"
+                        : "Trade price per carton (Rs)"
+                    }
+                    required
+                    inputMode="decimal"
+                    placeholder="e.g. 2,330.00"
+                    defaultValue={batch && fromPaisa(BigInt(batch.tpPaisa))}
                   />
                 </>
               )}
@@ -174,7 +278,7 @@ export function Lines({ order, receive }: { order?: Order; receive: boolean }) {
           </section>
         );
       })}
-      {!order && (
+      {!order && !batch && (
         <Button
           variant="mist"
           disabled={ids.length >= 50}

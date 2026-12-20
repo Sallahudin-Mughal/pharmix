@@ -1,7 +1,7 @@
 ﻿"use client";
 import { confirmMedicineDeletion, success } from "@/lib/notifications";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { LoadingSkeleton, SkeletonRows } from "@/components/ui/skeleton";
@@ -10,6 +10,13 @@ import { DialogClose } from "@/components/ui/dialog-close";
 import { SearchField } from "@/components/ui/search-field";
 import { messageOf } from "@/lib/api";
 import { useSession } from "../app/session";
+import {
+  fromPaisa,
+  roundHalfUpDivide,
+  toPaisa,
+  wholesaleBoxFactor,
+  wholesalePackKind,
+} from "@pharmix/shared";
 import { catalog, type Medicine, type Page, type References } from "./data";
 import { Editor } from "./editor";
 import { Manage, Taxes } from "./manage";
@@ -21,6 +28,65 @@ const tabs = {
   tax: "Tax rules",
 };
 type Tab = keyof typeof tabs;
+
+function PillNavigation({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className: string;
+  children: ReactNode;
+}) {
+  const nav = useRef<HTMLElement>(null);
+  const [pill, setPill] = useState<{ x: number; y: number; width: number; height: number }>();
+
+  useLayoutEffect(() => {
+    const container = nav.current;
+    const active = container?.querySelector<HTMLElement>(
+      "[aria-pressed='true'], [aria-current='page']",
+    );
+    if (!container || !active) return;
+    const measure = () => {
+      const next = {
+        x: active.offsetLeft,
+        y: active.offsetTop,
+        width: active.offsetWidth,
+        height: active.offsetHeight,
+      };
+      setPill((previous) =>
+        previous?.x === next.x &&
+        previous.y === next.y &&
+        previous.width === next.width &&
+        previous.height === next.height
+          ? previous
+          : next,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    container.querySelectorAll("button").forEach((button) => observer.observe(button));
+    return () => observer.disconnect();
+  }, [children]);
+
+  return (
+    <nav ref={nav} aria-label={label} className={`relative isolate ${className}`}>
+      {pill && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 rounded-pill bg-cobalt-600 shadow-cobalt motion-safe:transition-[transform,width,height] motion-safe:duration-300 motion-safe:ease-soft"
+          style={{
+            width: pill.width,
+            height: pill.height,
+            transform: `translate(${pill.x}px, ${pill.y}px)`,
+          }}
+        />
+      )}
+      {children}
+    </nav>
+  );
+}
 export function Catalog() {
   const { can } = useSession();
   const manage = can("catalog.manage"),
@@ -30,6 +96,7 @@ export function Catalog() {
   const [limit, setLimit] = useState(10);
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<Page>();
+  const [paginationTotal, setPaginationTotal] = useState(0);
   const [refs, setRefs] = useState<References>();
   const [edit, setEdit] = useState<Partial<Medicine>>();
   const [view, setView] = useState<Medicine>();
@@ -62,6 +129,7 @@ export function Catalog() {
           .find(tab, query, offset, limit)
           .then((data) => {
             if (!active) return;
+            setPaginationTotal(data.total);
             if (offset && offset >= data.total) {
               setOffset(Math.max(0, Math.ceil(data.total / limit) - 1) * limit);
               return;
@@ -80,7 +148,10 @@ export function Catalog() {
   }, [tab, query, offset, limit, revision]);
 
   function open(next: Tab) {
-    if (next !== tab || query || offset) setPage(undefined);
+    if (next !== tab || query || offset) {
+      setPage(undefined);
+      if (next !== tab || query) setPaginationTotal(0);
+    }
     setTab(next);
     setEdit(undefined);
     setError("");
@@ -136,7 +207,10 @@ export function Catalog() {
           </Button>
         )}
       </header>
-      <nav aria-label="Catalog" className="flex flex-wrap gap-1 border-b border-line-soft pb-3">
+      <PillNavigation
+        label="Catalog"
+        className="catalog-tabs flex flex-wrap gap-1 border-b border-line-soft pb-3"
+      >
         {(Object.keys(tabs) as Tab[])
           .filter((key) => key === "local" || key === "global" || (key === "tax" ? tax : manage))
           .map((key) => (
@@ -144,14 +218,15 @@ export function Catalog() {
               key={key}
               size="sm"
               disabled={busy}
-              variant={tab === key ? "secondary" : "ghost"}
+              variant="ghost"
+              className="relative z-10 rounded-pill focus-visible:ring-2 focus-visible:ring-cobalt-500"
               aria-pressed={tab === key}
               onClick={() => open(key)}
             >
               {tabs[key]}
             </Button>
           ))}
-      </nav>
+      </PillNavigation>
       {error && !edit && <Alert tone="danger">{error}</Alert>}
 
       {!refs ? (
@@ -169,14 +244,16 @@ export function Catalog() {
             value={query}
             onChange={(e) => {
               setPage(undefined);
+              setPaginationTotal(0);
               setQuery(e.target.value);
               setOffset(0);
               setError("");
             }}
           />
           <MedicineTable
-            key={JSON.stringify([tab, query, offset, limit])}
+            key={JSON.stringify([tab, query, limit])}
             page={page}
+            total={paginationTotal}
             loading={!page && !error}
             offset={offset}
             limit={limit}
@@ -230,6 +307,52 @@ export function Catalog() {
   );
 }
 
+function catalogPackPrice(
+  value: string | null | undefined,
+  medicine: Medicine,
+  wholesale: boolean,
+) {
+  if (value == null) return undefined;
+  const factor = wholesale ? wholesaleBoxFactor(medicine.unit, medicine.units) : 1;
+  return factor ? `Rs ${fromPaisa(toPaisa(value) * BigInt(factor))}` : undefined;
+}
+
+function buyingPrice(medicine: Medicine, wholesale: boolean) {
+  const factor = wholesale ? wholesaleBoxFactor(medicine.unit, medicine.units) : 1;
+  const unit = wholesale ? "box" : medicine.unit;
+  const saved = catalogPackPrice(medicine.buyingPrice, medicine, wholesale);
+  if (saved) return { amount: saved, unit, fromReceipt: false };
+  const received = medicine.receivedCost;
+  if (!received || received.packSize <= 0) return undefined;
+  const cost = toPaisa(received.packCost);
+  return {
+    amount: `Rs ${fromPaisa(factor ? roundHalfUpDivide(cost * BigInt(factor), BigInt(received.packSize)) : cost)}`,
+    unit: factor ? unit : "purchase pack",
+    fromReceipt: true,
+  };
+}
+
+function BuyingPriceCell({ medicine, wholesale }: { medicine: Medicine; wholesale: boolean }) {
+  const price = buyingPrice(medicine, wholesale);
+  return (
+    <td className="text-right tabular-nums">
+      {price ? (
+        <>
+          <strong className="whitespace-nowrap">{price.amount}</strong>
+          <small className="block text-xs text-charcoal-600">
+            per {price.unit}
+            {price.fromReceipt ? " · latest receipt" : ""}
+          </small>
+        </>
+      ) : (
+        <small className="text-xs text-charcoal-600">
+          {medicine.buyingPrice == null ? "Not set" : "Box conversion required"}
+        </small>
+      )}
+    </td>
+  );
+}
+
 function MedicineDetails({
   item,
   shared,
@@ -240,6 +363,11 @@ function MedicineDetails({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const wholesale = useSession().tenant?.businessType === "WHOLESALE";
+  const boxFactor = wholesaleBoxFactor(item.unit, item.units);
+  const conversions = wholesale
+    ? item.units?.filter((pack) => wholesalePackKind(pack.name) === "Carton")
+    : item.units;
   useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
@@ -256,11 +384,18 @@ function MedicineDetails({
   if (!shared) {
     details.push(
       ["Category", item.category],
-      ["Base unit (smallest)", item.unit],
-      ["Selling price", item.price == null ? undefined : `Rs ${item.price}`],
+      [
+        wholesale ? "Smallest wholesale unit" : "Base unit (smallest)",
+        wholesale ? (boxFactor ? "Box" : "Box conversion required") : item.unit,
+      ],
+      [
+        wholesale ? "Selling price per box" : "Selling price",
+        catalogPackPrice(item.price, item, wholesale),
+      ],
     );
     if (item.buyingPrice !== undefined) {
-      details.push(["Buying price", item.buyingPrice === null ? null : `Rs ${item.buyingPrice}`]);
+      const price = buyingPrice(item, wholesale);
+      details.push(["Buying price", price ? `${price.amount} per ${price.unit}` : undefined]);
     }
   }
 
@@ -295,13 +430,17 @@ function MedicineDetails({
             {item.prescriptionRequired && <li>Prescription required</li>}
           </ul>
         )}
-        {!!item.units?.length && (
+        {!!conversions?.length && (
           <section className="border-t border-line-soft pt-3">
             <h3 className="font-semibold">Pack conversions</h3>
             <ul className="mt-1 text-sm">
-              {item.units.map(({ name, factor }) => (
+              {conversions.map(({ name, factor }) => (
                 <li key={name}>
-                  {name} = {factor} × {item.unit}
+                  {wholesale
+                    ? boxFactor && factor % boxFactor === 0
+                      ? `Carton = ${factor / boxFactor} boxes`
+                      : "Carton conversion needs review"
+                    : `${name} = ${factor} × ${item.unit}`}
                 </li>
               ))}
             </ul>
@@ -314,17 +453,19 @@ function MedicineDetails({
 
 function MedicineTable({
   page,
+  total,
   loading,
   offset,
   limit,
   shared,
   empty,
-  navigate,
+  navigate: onNavigate,
   view,
   edit,
   remove,
 }: {
   page?: Page;
+  total: number;
   loading: boolean;
   offset: number;
   limit: number;
@@ -335,7 +476,8 @@ function MedicineTable({
   edit?: (item: Medicine) => void;
   remove?: (item: Medicine) => void;
 }) {
-  const total = page?.total ?? 0;
+  const { tenant, can } = useSession();
+  const wholesale = tenant?.businessType === "WHOLESALE";
   const current = offset / limit + 1;
   const count = Math.ceil(total / limit);
   const start = Math.max(2, Math.min(current - 2, count - 5));
@@ -343,8 +485,12 @@ function MedicineTable({
     (n) => n === 1 || n === count || (n >= start && n < start + 5),
   );
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  function navigate(nextOffset: number, nextLimit: number) {
+    setSelected(new Set());
+    onNavigate(nextOffset, nextLimit);
+  }
   const rows = page?.items ?? [];
-  const showBuyingPrice = !shared && Boolean(edit);
+  const showBuyingPrice = !shared && can("catalog.manage");
   const chosen = rows.filter((r) => selected.has(r.id));
   const all = rows.length > 0 && chosen.length === rows.length;
   const control =
@@ -357,17 +503,26 @@ function MedicineTable({
       "Dose / Strength",
       "Manufacturer",
       ...(shared ? [] : ["Category", "Unit", "Selling price (Rs)"]),
-      ...(showBuyingPrice ? ["Buying price (Rs)"] : []),
+      ...(showBuyingPrice ? ["Buying price (Rs)", "Buying price unit"] : []),
     ];
-    const data = (chosen.length ? chosen : rows).map((r) => [
-      r.brand,
-      r.generic,
-      r.form,
-      r.strength,
-      r.manufacturer,
-      ...(shared ? [] : [r.category, r.unit, r.price]),
-      ...(showBuyingPrice ? [r.buyingPrice] : []),
-    ]);
+    const data = (chosen.length ? chosen : rows).map((r) => {
+      const cost = showBuyingPrice ? buyingPrice(r, wholesale) : undefined;
+      return [
+        r.brand,
+        r.generic,
+        r.form,
+        r.strength,
+        r.manufacturer,
+        ...(shared
+          ? []
+          : [
+              r.category,
+              wholesale ? "Box" : r.unit,
+              catalogPackPrice(r.price, r, wholesale)?.slice(3),
+            ]),
+        ...(showBuyingPrice ? [cost?.amount.slice(3), cost?.unit] : []),
+      ];
+    });
     const csv = [cells, ...data]
       .map((row) =>
         row
@@ -514,22 +669,15 @@ function MedicineTable({
                     <td className="min-w-[100px] font-mono text-xs">{r.barcode || "—"}</td>
                     {!shared && (
                       <td className="text-right tabular-nums">
-                        <strong className="whitespace-nowrap">Rs {r.price}</strong>
-                        <span className="block text-xs text-charcoal-600">per {r.unit}</span>
+                        <strong className="whitespace-nowrap">
+                          {catalogPackPrice(r.price, r, wholesale) ?? "—"}
+                        </strong>
+                        <span className="block text-xs text-charcoal-600">
+                          per {wholesale ? "box" : r.unit}
+                        </span>
                       </td>
                     )}
-                    {showBuyingPrice && (
-                      <td className="text-right tabular-nums">
-                        {r.buyingPrice == null ? (
-                          "–"
-                        ) : (
-                          <>
-                            <strong className="whitespace-nowrap">Rs {r.buyingPrice}</strong>
-                            <span className="block text-xs text-charcoal-600">per {r.unit}</span>
-                          </>
-                        )}
-                      </td>
-                    )}
+                    {showBuyingPrice && <BuyingPriceCell medicine={r} wholesale={wholesale} />}
                     <td className="sticky right-0 bg-white text-center group-hover:bg-cobalt-50">
                       <div className="flex justify-center gap-1.5">
                         <button
@@ -618,8 +766,8 @@ function MedicineTable({
             : ""}
         </span>
         {count > 1 && (
-          <nav
-            aria-label="Medicine pages"
+          <PillNavigation
+            label="Medicine pages"
             className="ml-auto flex flex-wrap items-center justify-end gap-1"
           >
             <button
@@ -638,8 +786,8 @@ function MedicineTable({
                   aria-current={n === current ? "page" : undefined}
                   className={
                     n === current
-                      ? "size-8 rounded-md bg-cobalt-600 font-bold text-white shadow-sm"
-                      : control
+                      ? "relative z-10 size-8 rounded-pill font-bold text-white focus-visible:ring-2 focus-visible:ring-cobalt-500"
+                      : "relative z-10 inline-flex size-8 shrink-0 items-center justify-center rounded-pill text-charcoal-700 hover:bg-cobalt-50/50 focus-visible:ring-2 focus-visible:ring-cobalt-500"
                   }
                   onClick={() => {
                     if (n !== current) navigate((n - 1) * limit, limit);
@@ -652,12 +800,12 @@ function MedicineTable({
             <button
               className={control}
               aria-label="Next page"
-              disabled={!page?.more}
+              disabled={current >= count}
               onClick={() => navigate(offset + limit, limit)}
             >
               <ArrowRightIcon className="size-4" />
             </button>
-          </nav>
+          </PillNavigation>
         )}
       </footer>
     </section>

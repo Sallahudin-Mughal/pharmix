@@ -82,10 +82,12 @@ export function ImportPanel({
   complete,
   busy,
   setBusy,
+  wholesale,
 }: {
   complete: () => void;
   busy: boolean;
   setBusy: (value: boolean) => void;
+  wholesale: boolean;
 }) {
   const [file, setFile] = useState<File>();
   const [status, setStatus] = useState("");
@@ -162,10 +164,11 @@ export function ImportPanel({
       <h2 className="text-h3 font-semibold">Import medicines</h2>
       <p className="text-small">
         CSV or Excel (.xlsx), first sheet, up to 10,000 rows. Match names in Lists exactly. Enter
-        pack sizes as Strip=10|Box=100. Use true or false for flags. Use price for the selling price
-        and buyingPrice for the buying price, both per base unit (smallest unit, e.g. pack) in PKR.
-        Optional <strong>formula</strong> column = salt/formula name. Existing medicines are
-        skipped.
+        {wholesale
+          ? " Box in the unit column and Carton=10 in units for a carton of 10 boxes. Buying and selling prices are per box in PKR."
+          : " pack sizes as Strip=10|Box=100. Buying and selling prices are per base unit in PKR."}{" "}
+        Use true or false for flags. Optional <strong>formula</strong> column = salt/formula name.
+        Existing medicines are skipped.
       </p>
       <a
         className="block font-semibold text-cobalt-700"

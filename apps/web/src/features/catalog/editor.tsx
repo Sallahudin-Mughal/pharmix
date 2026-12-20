@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { DialogClose } from "@/components/ui/dialog-close";
 import { TrashIcon } from "@/components/ui/icons";
 import { useLayoutEffect, useRef, useState } from "react";
+import { isWholesalePack, wholesalePackKind } from "@pharmix/shared";
+import { useSession } from "../app/session";
 import {
   catalog,
   groups,
@@ -60,6 +62,8 @@ export function Editor({
   refresh: () => void;
   openLists: () => void;
 }) {
+  const { tenant } = useSession();
+  const wholesale = tenant?.businessType === "WHOLESALE";
   const [mode, setMode] = useState<"Single" | "Multiple" | "CSV Import">("Single");
   const [rows, setRows] = useState<number[]>([0]);
   const nextId = useRef(1);
@@ -190,7 +194,12 @@ export function Editor({
           )}
 
           <div hidden={!csv}>
-            <ImportPanel complete={refresh} busy={working} setBusy={setWorking} />
+            <ImportPanel
+              complete={refresh}
+              busy={working}
+              setBusy={setWorking}
+              wholesale={wholesale}
+            />
           </div>
           <div hidden={csv}>
             {rows.map((id, index) => (
@@ -228,7 +237,12 @@ export function Editor({
                       {issues[id]}
                     </p>
                   )}
-                  <MedicineFields item={item} refs={refs} creating={shared || !item.id} />
+                  <MedicineFields
+                    item={item}
+                    refs={refs}
+                    creating={shared || !item.id}
+                    wholesale={wholesale}
+                  />
                 </fieldset>
                 {multiple && index < rows.length - 1 && <hr className="my-6 border-line-soft" />}
               </form>
@@ -300,22 +314,38 @@ function MedicineFields({
   item,
   refs,
   creating,
+  wholesale,
 }: {
   item: Partial<Medicine>;
   refs: References;
   creating: boolean;
+  wholesale: boolean;
 }) {
-  const [units, setUnits] = useState(item.units ?? []);
+  const base = creating && wholesale ? "Box" : item.unit;
+  const legacy = wholesale && !!base && wholesalePackKind(base) !== "Box";
+  const [units, setUnits] = useState(
+    (item.units ?? []).filter((unit) => !wholesale || isWholesalePack(unit.name)),
+  );
+  const nextPack =
+    legacy && !units.some((pack) => wholesalePackKind(pack.name) === "Box") ? "Box" : "Carton";
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {Object.entries(fields).map(([key, label]) => {
           const isPrice = key === "price" || key === "buyingPrice";
+          if (wholesale && key === "unit")
+            return <input key={key} type="hidden" name="unit" value={base} />;
+          if (legacy && isPrice)
+            return <input key={key} type="hidden" name={key} value={String(item[key] ?? "")} />;
           return (
             <Field
               key={key}
               name={key}
-              label={label}
+              label={
+                wholesale && isPrice
+                  ? `${key === "buyingPrice" ? "Buying" : "Selling"} price per box (PKR)`
+                  : label
+              }
               placeholder={placeholders[key as keyof typeof fields]}
               maxLength={120}
               required={key !== "buyingPrice" || creating}
@@ -351,31 +381,50 @@ function MedicineFields({
       </div>
       <fieldset className="space-y-3 border-t border-line-soft pt-4">
         <legend className="font-semibold">Pack / Carton conversions</legend>
-        <p className="text-small text-charcoal-600">
-          Base unit (smallest) = <strong>Pack</strong> (wholesaler). Us se baray unit ke liye
-          conversion add karein. Example: 1 Carton me 24 packs hon to name <strong>Carton</strong>{" "}
-          aur base units <strong>24</strong>.
-        </p>
+        {wholesale ? (
+          <p className="text-small text-charcoal-600">
+            {legacy
+              ? "This medicine has existing stock records. Use the Box and Carton conversions to receive and sell whole packs."
+              : "Box is the smallest stock unit. Add a Carton conversion for the number of boxes it contains."}
+          </p>
+        ) : (
+          <p className="text-small text-charcoal-600">
+            Set how many base units are in each larger pack.
+          </p>
+        )}
         {units.map((unit, index) => (
           <div key={index} className="flex flex-wrap items-end gap-3">
-            <Field
-              name="pack"
-              label="Bigger unit name ( Carton)"
-              placeholder=" Carton / Box"
-              required
-              value={unit.name}
-              onChange={(e) =>
-                setUnits(
-                  units.map((row, i) => (i === index ? { ...row, name: e.target.value } : row)),
-                )
-              }
-            />
+            {wholesale ? (
+              <>
+                <input name="pack" type="hidden" value={unit.name} />
+                <strong className="pb-3">{wholesalePackKind(unit.name)}</strong>
+              </>
+            ) : (
+              <Field
+                name="pack"
+                label="Bigger unit name ( Carton)"
+                placeholder=" Carton / Box"
+                required
+                value={unit.name}
+                onChange={(e) =>
+                  setUnits(
+                    units.map((row, i) => (i === index ? { ...row, name: e.target.value } : row)),
+                  )
+                }
+              />
+            )}
             <Field
               name="factor"
-              label="How many base units inside (packs per carton)"
+              label={
+                wholesale
+                  ? legacy
+                    ? `Items inside one ${wholesalePackKind(unit.name)?.toLowerCase()}`
+                    : "Boxes per carton"
+                  : "Base units per pack"
+              }
               placeholder=" 24"
               type="number"
-              min={2}
+              min={wholesale && legacy && wholesalePackKind(unit.name) === "Box" ? 1 : 2}
               max={2147483647}
               required
               value={unit.factor || ""}
@@ -395,10 +444,14 @@ function MedicineFields({
         <Button
           variant="mist"
           size="sm"
-          disabled={units.length >= 12}
-          onClick={() => setUnits([...units, { name: "", factor: 0 }])}
+          disabled={
+            wholesale
+              ? units.some((pack) => wholesalePackKind(pack.name) === nextPack)
+              : units.length >= 12
+          }
+          onClick={() => setUnits([...units, { name: wholesale ? nextPack : "", factor: 0 }])}
         >
-          Add pack
+          {wholesale ? `Add ${nextPack.toLowerCase()} conversion` : "Add pack"}
         </Button>
       </fieldset>
     </>

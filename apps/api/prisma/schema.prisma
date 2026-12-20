@@ -768,6 +768,7 @@ model Sale {
   fbrStatus        String         @map("fbr_status")
   isOffline        Boolean        @map("is_offline")
   fbrSyncedAt      DateTime?      @map("fbr_synced_at") @db.Timestamptz(6)
+  wholesaleInvoice Json?         @map("wholesale_invoice")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   saleItemRows     SaleItem[]
   saleTaxRows      SaleTax[]

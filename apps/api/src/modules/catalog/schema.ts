@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { wholesalePackKind } from "@pharmix/shared";
 import { z } from "zod";
 
 const name = z
@@ -44,7 +45,7 @@ export const medicine = z
     unit: name,
     globalId: id.nullish(),
     units: z
-      .array(z.object({ name, factor: z.number().int().min(2).max(2147483647) }).strict())
+      .array(z.object({ name, factor: z.number().int().min(1).max(2147483647) }).strict())
       .max(12)
       .default([]),
   })
@@ -55,6 +56,15 @@ export const medicine = z
     );
     if (new Set(names).size !== names.length)
       ctx.addIssue({ code: "custom", path: ["units"], message: "Unit names must be unique" });
+    for (const [i, unit] of item.units.entries()) {
+      if (unit.factor === 1 && wholesalePackKind(unit.name) !== "Box") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["units", i, "factor"],
+          message: "A pack must contain at least two base units",
+        });
+      }
+    }
   });
 
 const date = z

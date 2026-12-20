@@ -44,6 +44,12 @@ function Wizard({ branch, tenant }: { branch: Branch; tenant: Tenant }) {
   const [verified, verify] = useState(false);
   const [rows, preview] = useState<Row[]>([]);
   const kind = ["", "", "stock", "customers", "suppliers", ""][step] as Kind | "";
+  const wholesaleStock = kind === "stock" && tenant.businessType === "WHOLESALE";
+  const headers = wholesaleStock
+    ? "barcode,batch,expiry,stockUnit,units,packSize,cost,mrp,trade"
+    : kind
+      ? templates[kind]
+      : "";
   const complete = status?.history.some((r) => r.action === "setup.complete");
   function change(i: number) {
     verify(false);
@@ -77,8 +83,7 @@ function Wizard({ branch, tenant }: { branch: Branch; tenant: Tenant }) {
         trim: true,
         skip_empty_lines: true,
       }) as string[][];
-      if (header?.join(",") !== templates[kind])
-        throw Error("Expected columns: " + templates[kind]);
+      if (header?.join(",") !== headers) throw Error("Expected columns: " + headers);
       if (!data.length || data.length > 500) throw Error("Choose a file with 1–500 records.");
       preview(data.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i]]))));
     } catch (e) {
@@ -218,8 +223,11 @@ function Wizard({ branch, tenant }: { branch: Branch; tenant: Tenant }) {
                       <Link href="/app/catalog" className="font-semibold text-cobalt-700">
                         add medicines with barcodes
                       </Link>
-                      . Enter expiry as YYYY-MM-DD, quantity in base units and cost and MRP per pack
-                      in PKR. Use a unique batch per medicine.
+                      .{" "}
+                      {wholesaleStock
+                        ? "Use Box or Carton for stockUnit. Enter quantity in that unit, boxes per carton in packSize (1 for a box), and cost, MRP and trade price per purchase pack in PKR."
+                        : "Enter quantity in base units and cost and MRP per pack in PKR."}{" "}
+                      Use YYYY-MM-DD for expiry and a unique batch per medicine.
                     </>
                   ) : (
                     <>
@@ -232,9 +240,7 @@ function Wizard({ branch, tenant }: { branch: Branch; tenant: Tenant }) {
                 <a
                   className="inline-block font-semibold text-cobalt-700"
                   download={kind + ".csv"}
-                  href={
-                    "data:text/csv;charset=utf-8," + encodeURIComponent(templates[kind] + "\r\n")
-                  }
+                  href={"data:text/csv;charset=utf-8," + encodeURIComponent(headers + "\r\n")}
                 >
                   Download CSV template ↓
                 </a>

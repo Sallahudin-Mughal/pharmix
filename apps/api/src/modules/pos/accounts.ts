@@ -128,7 +128,7 @@ export async function customer(tx: Tx, customerId: string) {
 export async function account(tx: Tx, scope: Scope, customerId: string) {
   await customer(tx, customerId);
   const bills = await tx.sale.findMany({
-    where: { branchId: scope.branchId, customerId, status: { not: "PAID" } },
+    where: { branchId: scope.branchId, customerId, status: { notIn: ["PAID", "VOID"] } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const invoices = bills.map((s) => ({
@@ -216,7 +216,7 @@ export async function collect(tx: Tx, scope: Scope, c: z.infer<typeof recovery>)
       branchId: scope.branchId,
       customerId: c.customerId,
       id: c.saleId,
-      status: { not: "PAID" },
+      status: { notIn: ["PAID", "VOID"] },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -295,6 +295,7 @@ export async function returnSale(
     where,
     include: { saleItemRows: { orderBy: { id: "asc" } }, saleReturnRows: true },
   });
+  if (sale.status === "VOID") throw new ConflictException("This invoice has been deleted.");
   const lines = sale.saleItemRows;
   const index = lines.findIndex((r) => r.id === c.saleItemId.toLowerCase());
   const line = lines[index];

@@ -39,7 +39,7 @@ export class TokenService {
     private readonly jwt: JwtService,
     config: ConfigService,
   ) {
-    this.accessTtlSeconds = config.get<number>("ACCESS_TOKEN_TTL_MINUTES", 15) * 60;
+    this.accessTtlSeconds = config.get<number>("ACCESS_TOKEN_TTL_MINUTES", 30) * 60;
     this.refreshTtlMs = config.get<number>("REFRESH_TOKEN_TTL_DAYS", 30) * 24 * 60 * 60 * 1000;
     this.resetTtlMs = config.get<number>("PASSWORD_RESET_TTL_MINUTES", 30) * 60 * 1000;
     this.inviteTtlMs = config.get<number>("INVITE_TTL_DAYS", 7) * 24 * 60 * 60 * 1000;

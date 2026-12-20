@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { formatPKR } from "@pharmix/shared";
+import { formatPKR, wholesaleBoxFactor } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
 import { Field, RequiredMark } from "@/components/ui/field";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
@@ -30,6 +30,7 @@ type Data = {
     strength: string;
     form: string;
     unit: string;
+    units?: { name: string; factor: number }[];
     pricePaisa: number;
     barcode: string | null;
     manufacturer: { name: string };
@@ -71,10 +72,11 @@ type Data = {
 };
 type Preview = {
   list: string;
+  source?: "PRICE_LIST" | "STOCK";
   scheme: string | null;
-  rate: number;
-  discount: number;
-  total: number;
+  rate: number | null;
+  discount: number | null;
+  total: number | null;
   bonus: number;
   units: number;
   available: number;
@@ -92,14 +94,15 @@ const labels = {
 type Action = keyof typeof labels;
 const tabs = ["Price lists", "Medicine rates", "Customer discounts", "Bonus schemes", "History"];
 export function Pricing() {
-  const { activeBranch } = useSession();
+  const { activeBranch, tenant } = useSession();
+  const wholesale = tenant?.businessType === "WHOLESALE";
   return activeBranch ? (
-    <Workspace key={activeBranch.id} url={"/pricing/" + activeBranch.id} />
+    <Workspace key={activeBranch.id} url={"/pricing/" + activeBranch.id} wholesale={wholesale} />
   ) : (
     <p>Select a branch.</p>
   );
 }
-function Workspace({ url }: { url: string }) {
+function Workspace({ url, wholesale }: { url: string; wholesale: boolean }) {
   const [data, setData] = useState<Data>();
   const [tab, setTab] = useState(0);
   const [page, setPage] = useState(1);
@@ -183,10 +186,22 @@ function Workspace({ url }: { url: string }) {
       <LoadingSkeleton label="Loading pricing" toolbar columns={5} />
     );
   const lists = new Map(data.lists.map((l) => [l.id, l.name]));
+  const factors = new Map(
+    data.medicines.map((m) => [m.id, wholesale ? wholesaleBoxFactor(m.unit, m.units) : 1]),
+  );
   const meds = new Map(
     data.medicines.map((m) => [
       m.id,
-      [m.brand, m.strength, m.form, "·", m.unit, "·", m.manufacturer.name, m.barcode]
+      [
+        m.brand,
+        m.strength,
+        m.form,
+        "·",
+        wholesale ? "Box" : m.unit,
+        "·",
+        m.manufacturer.name,
+        m.barcode,
+      ]
         .filter(Boolean)
         .join(" "),
     ]),
@@ -197,12 +212,19 @@ function Workspace({ url }: { url: string }) {
     (r) =>
       r.medicineId === rateMedicineId && r.listId === list && r.effective.slice(0, 10) <= effective,
   );
-  const suggestedRate = listRate?.rate ?? rateMedicine?.pricePaisa ?? 0;
+  const suggestedRate =
+    (listRate?.rate ?? rateMedicine?.pricePaisa ?? 0) * (factors.get(rateMedicineId) ?? 0);
   const selected = data.customers.find((c) => c.id === customer);
   const fallback = data.lists.find((l) => l.isDefault)?.name;
   const headers = [
     ["Price list", "Medicines", "Assigned customers", "Actions"],
-    ["Medicine / base unit", "Price list", "Rate", "Discount", "Effective from"],
+    [
+      wholesale ? "Medicine / box" : "Medicine / base unit",
+      "Price list",
+      "Rate",
+      "Discount",
+      "Effective from",
+    ],
     ["Customer", "Price list", "Trade discount", "Actions"],
     ["Scheme", "Medicine", "Buy + free", "Dates", "Priority", "Status", "Actions"],
     ["When", "Changed by", "Action", "Details"],
@@ -241,7 +263,9 @@ function Workspace({ url }: { url: string }) {
             cells: [
               meds.get(r.medicineId) ?? "",
               lists.get(r.listId) ?? "",
-              money(r.rate),
+              factors.get(r.medicineId)
+                ? money(r.rate * factors.get(r.medicineId)!)
+                : "Box conversion required",
               r.discountBps / 100 + "%",
               r.effective.slice(0, 10) +
                 (r.effective.slice(0, 10) > data.today ? " · Scheduled" : ""),
@@ -273,7 +297,11 @@ function Workspace({ url }: { url: string }) {
                   cells: [
                     s.name + " · " + lists.get(s.listId),
                     meds.get(i.medicineId) ?? "",
-                    i.buy + " + " + i.bonus,
+                    factors.get(i.medicineId)
+                      ? i.buy / factors.get(i.medicineId)! +
+                        " + " +
+                        i.bonus / factors.get(i.medicineId)!
+                      : "Box conversion required",
                     s.starts.slice(0, 10) + " – " + s.ends.slice(0, 10),
                     s.priority,
                     !s.enabled
@@ -333,7 +361,8 @@ function Workspace({ url }: { url: string }) {
         <div>
           <h1 className="text-h1 font-extrabold">Pricing & schemes</h1>
           <p className="text-small text-charcoal-600">
-            Wholesale rates per base unit · Default list: {fallback ?? "None"}
+            {wholesale ? "Wholesale rates per box" : "Wholesale rates per base unit"} · Default
+            list: {fallback ?? "None"}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -521,6 +550,7 @@ function Workspace({ url }: { url: string }) {
               )}
               {modal === "rate" && (
                 <RateMedicinePicker
+                  wholesale={wholesale}
                   medicines={data.medicines}
                   labels={meds}
                   value={rateMedicineId}
@@ -532,7 +562,7 @@ function Workspace({ url }: { url: string }) {
               )}
               {medicine && modal !== "rate" && (
                 <label className="block">
-                  Medicine / base unit <RequiredMark />
+                  {wholesale ? "Medicine / box" : "Medicine / base unit"} <RequiredMark />
                   <select className={selectStyle} name="medicineId" required defaultValue="">
                     <option value="">Select medicine</option>
                     {Array.from(meds, ([id, name]) => (
@@ -547,7 +577,7 @@ function Workspace({ url }: { url: string }) {
                 <>
                   <Field
                     required
-                    label="Unit rate (Rs)"
+                    label={wholesale ? "Box rate (Rs)" : "Unit rate (Rs)"}
                     type="number"
                     name="rate"
                     step="0.01"
@@ -557,8 +587,8 @@ function Workspace({ url }: { url: string }) {
                     hint={
                       rateMedicine
                         ? listRate
-                          ? "Prefilled from the effective price-list rate per base unit."
-                          : "Prefilled from the catalog price per base unit when available."
+                          ? "Prefilled from the effective price-list rate."
+                          : "Prefilled from the catalog price when available."
                         : undefined
                     }
                   />
@@ -592,7 +622,7 @@ function Workspace({ url }: { url: string }) {
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field
-                      label="Buy units"
+                      label={wholesale ? "Buy boxes" : "Buy units"}
                       name="buy"
                       required
                       type="number"
@@ -600,7 +630,7 @@ function Workspace({ url }: { url: string }) {
                       defaultValue={10}
                     />
                     <Field
-                      label="Free units"
+                      label={wholesale ? "Free boxes" : "Free units"}
                       name="bonus"
                       required
                       type="number"
@@ -632,7 +662,7 @@ function Workspace({ url }: { url: string }) {
                 <>
                   <Field
                     required
-                    label="Paid units"
+                    label={wholesale ? "Paid boxes" : "Paid units"}
                     name="quantity"
                     type="number"
                     min={1}
@@ -657,11 +687,15 @@ function Workspace({ url }: { url: string }) {
                   {preview.list} · {preview.scheme ?? "No scheme"}
                 </p>
                 {Object.entries({
-                  "Unit rate": money(preview.rate),
-                  Discount: money(preview.discount),
-                  "Free units": preview.bonus,
-                  "Total units": preview.units,
-                  "Before tax": money(preview.total),
+                  [wholesale
+                    ? "Box rate"
+                    : preview.source === "STOCK"
+                      ? "Average unit rate"
+                      : "Unit rate"]: preview.rate === null ? "-" : money(preview.rate),
+                  Discount: preview.discount === null ? "-" : money(preview.discount),
+                  [wholesale ? "Free boxes" : "Free units"]: preview.bonus,
+                  [wholesale ? "Total boxes" : "Total units"]: preview.units,
+                  "Before tax": preview.total === null ? "-" : money(preview.total),
                   "Estimated cost": preview.cost === null ? "—" : money(preview.cost),
                   "Estimated margin": preview.margin === null ? "—" : money(preview.margin),
                 }).map(([k, v]) => (
@@ -672,7 +706,8 @@ function Workspace({ url }: { url: string }) {
                 ))}
                 {preview.cost === null && (
                   <p className="text-danger-500">
-                    Insufficient stock. {preview.available} eligible units available.
+                    Insufficient stock. {preview.available} eligible {wholesale ? "boxes" : "units"}{" "}
+                    available.
                   </p>
                 )}
                 {preview.margin !== null && preview.margin < 0 && (
@@ -692,11 +727,13 @@ function Workspace({ url }: { url: string }) {
 }
 
 function RateMedicinePicker({
+  wholesale,
   medicines,
   labels,
   value,
   onSelect,
 }: {
+  wholesale: boolean;
   medicines: Data["medicines"];
   labels: Map<string, string>;
   value: string;
@@ -731,7 +768,7 @@ function RateMedicinePicker({
       }}
     >
       <span id={id + "-label"} className="block text-small font-semibold">
-        Medicine / base unit <RequiredMark />
+        {wholesale ? "Medicine / box" : "Medicine / base unit"} <RequiredMark />
       </span>
       <input type="hidden" name="medicineId" value={value} />
       <button

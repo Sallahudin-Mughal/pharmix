@@ -81,7 +81,7 @@ export async function openInvoices(
   now = Date.now(),
 ): Promise<OpenInvoice[]> {
   const sales = await tx.sale.findMany({
-    where: { branchId: scope.branchId, customerId, status: { not: "PAID" } },
+    where: { branchId: scope.branchId, customerId, status: { notIn: ["PAID", "VOID"] } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,

@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { toPaisa, fromPaisa } from "@pharmix/shared";
+import { toPaisa, fromPaisa, isWholesalePack, wholesalePackKind } from "@pharmix/shared";
 import { z } from "zod";
 import { PermissionsService } from "../../common/auth/permissions.service";
 import { AuditService } from "../../common/audit/audit.service";
@@ -16,6 +16,24 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { medicine, issues, parse, search, rule, group, id } from "./schema";
 
 type Tx = Prisma.TransactionClient;
+function validateWholesalePacks(item: z.infer<typeof medicine>, previousUnit?: string) {
+  if (previousUnit && item.unit !== previousUnit) {
+    throw new BadRequestException(
+      "Keep the recorded unit of this medicine. Configure its Box and Carton conversions instead.",
+    );
+  }
+  if (!previousUnit && wholesalePackKind(item.unit) !== "Box") {
+    throw new BadRequestException("The base unit for new wholesale medicines must be Box.");
+  }
+  if (item.units.some((pack) => !isWholesalePack(pack.name))) {
+    throw new BadRequestException("Wholesale pack conversions support Box and Carton only.");
+  }
+  const kinds = [item.unit, ...item.units.map(({ name }) => name)]
+    .map(wholesalePackKind)
+    .filter(Boolean);
+  if (new Set(kinds).size !== kinds.length)
+    throw new BadRequestException("Use one conversion for Box and one for Carton.");
+}
 type Group = z.infer<typeof group>;
 type Entry = z.infer<typeof medicine>;
 const byName = { orderBy: { name: "asc" } } as const;
@@ -133,6 +151,29 @@ export class CatalogService {
           })
         : [];
       const batchByMedicine = new Map(batchRows.map((row) => [row.medicineId, row.batchNo]));
+      const missingBuyingPrice = canManage
+        ? rows.filter((row) => row.buyingPricePaisa == null).map((row) => row.id)
+        : [];
+      const receivedCosts = missingBuyingPrice.length
+        ? await tx.stockBatch.findMany({
+            where: {
+              medicineId: { in: missingBuyingPrice },
+              item: { packs: { gt: 0 }, grn: { status: { not: "VOID" } } },
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            distinct: ["medicineId"],
+            select: { medicineId: true, packSize: true, packCostPaisa: true },
+          })
+        : [];
+      const costByMedicine = new Map(
+        receivedCosts.map((row) => [
+          row.medicineId,
+          {
+            packSize: row.packSize,
+            packCost: fromPaisa(row.packCostPaisa),
+          },
+        ]),
+      );
       const items = rows.map((row) => ({
         id: row.id,
         globalId: row.globalId,
@@ -147,6 +188,7 @@ export class CatalogService {
         price: fromPaisa(row.pricePaisa),
         ...(canManage && {
           buyingPrice: row.buyingPricePaisa == null ? null : fromPaisa(row.buyingPricePaisa),
+          receivedCost: costByMedicine.get(row.id),
         }),
         unit: row.unit,
         barcode: row.barcode,
@@ -157,7 +199,7 @@ export class CatalogService {
         prescriptionRequired: row.prescriptionRequired,
         isTaxInclusive: row.isTaxInclusive,
         units: row.units
-          .filter((unit) => unit.factor > 1)
+          .filter((unit) => unit.name !== row.unit)
           .map(({ name, factor }) => ({ name, factor })),
       }));
       return { items, total, more: offset + limit < total };
@@ -290,6 +332,11 @@ export class CatalogService {
       const previous = recordId
         ? await tx.medicine.findUniqueOrThrow({ where: { id: target } })
         : null;
+      const tenant = await tx.tenant.findUniqueOrThrow({
+        where: { id: tenantId },
+        select: { businessType: true },
+      });
+      if (tenant.businessType === "WHOLESALE") validateWholesalePacks(item, previous?.unit);
       if (previous) {
         if (previous.globalId !== (item.globalId ?? null))
           throw new BadRequestException("Cannot change shared origin");
@@ -337,6 +384,10 @@ export class CatalogService {
     const rows = parse(z.array(z.unknown()).min(1).max(100), body);
     return this.change("MEDICINES_IMPORTED", async (tx, tenantId) => {
       const refs = await lists(tx);
+      const tenant = await tx.tenant.findUniqueOrThrow({
+        where: { id: tenantId },
+        select: { businessType: true },
+      });
       const errors: { index: number; message: string }[] = [];
       const pending = [];
       for (const [index, row] of rows.entries()) {
@@ -350,6 +401,7 @@ export class CatalogService {
           continue;
         }
         try {
+          if (tenant.businessType === "WHOLESALE") validateWholesalePacks(result.data);
           pending.push({
             index,
             id: randomUUID(),

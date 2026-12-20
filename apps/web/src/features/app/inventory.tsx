@@ -9,6 +9,7 @@ import { Alert } from "@/components/ui/alert";
 import { request, messageOf } from "@/lib/api";
 import { success } from "@/lib/notifications";
 import { useSession } from "../app/session";
+import { formatWholesaleBoxes, wholesaleBoxFactor } from "@pharmix/shared";
 import { PurchaseDialog as Dialog } from "../purchasing/purchase-dialog";
 import { labelStyle, selectStyle } from "../catalog/data";
 
@@ -28,6 +29,7 @@ type Medicine = {
   generic: string;
   formula: string | null;
   unit: string;
+  units?: { name: string; factor: number }[];
   barcode: string | null;
   level: number;
   low: boolean;
@@ -75,7 +77,11 @@ export function Inventory() {
   );
 }
 function Stock({ branch, name }: { branch: string; name: string }) {
-  const { can } = useSession();
+  const { can, tenant } = useSession();
+  const wholesale = tenant?.businessType === "WHOLESALE";
+  const boxFactor = (m: Medicine) => wholesaleBoxFactor(m.unit, m.units);
+  const displayStock = (quantity: number, m: Medicine) =>
+    wholesale ? formatWholesaleBoxes(quantity, boxFactor(m)) : String(quantity);
   const adjust = can("stock.adjust"),
     approve = can("stock.approve");
   const url = "/inventory/" + branch;
@@ -145,7 +151,18 @@ function Stock({ branch, name }: { branch: string; name: string }) {
   async function submit(f: FormData) {
     if (!action) return;
     const medicineId = action.medicine.id;
-    const value = Number(f.get("value"));
+    const factor = wholesale ? boxFactor(action.medicine) : 1;
+    const quantity = Number(f.get("value"));
+    const value = factor ? quantity * factor : NaN;
+    if (
+      action.type !== "history" &&
+      (!Number.isInteger(value) || value < 0 || value > 2147483647)
+    ) {
+      fail(
+        factor ? "Enter a valid stock quantity." : "Set up the Box conversion in Medicines first.",
+      );
+      return;
+    }
     switch (action.type) {
       case "history":
         return close();
@@ -224,6 +241,13 @@ function Stock({ branch, name }: { branch: string; name: string }) {
       m.batches.map((b) => [b.id, title(m) + " Â· " + b.batchNo] as const),
     ),
   );
+  const medicineByBatch = new Map(
+    data.medicines.flatMap((m) => m.batches.map((b) => [b.id, m] as const)),
+  );
+  const countLabel = (id: string, quantity: number) => {
+    const medicine = medicineByBatch.get(id);
+    return medicine ? displayStock(quantity, medicine) : String(quantity);
+  };
   const pending = new Set(
     data.adjustments.filter((r) => r.status === "PENDING").map((r) => r.batchId),
   );
@@ -235,7 +259,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
         <div>
           <h1 className="text-h1 font-extrabold">Inventory</h1>
           <p className="text-small text-charcoal-600">
-            {name} · {data.date} · Stock in packs (base units)
+            {name} · {data.date} · {wholesale ? "Stock in boxes" : "Stock in packs (base units)"}
           </p>
         </div>
         <Button variant="mist" onClick={reload}>
@@ -351,8 +375,8 @@ function Stock({ branch, name }: { branch: string; name: string }) {
           </div>
           {tab === "Physical count" && (
             <p>
-              Enter the actual number of packs (base units) in each batch. Stock changes only after
-              approval.
+              Enter the actual number of {wholesale ? "boxes" : "packs (base units)"} in each batch.
+              Stock changes only after approval.
             </p>
           )}
           {!shown.length && (
@@ -370,7 +394,8 @@ function Stock({ branch, name }: { branch: string; name: string }) {
                     {title(m)} {m.low && <Badge tone="warning">Low stock</Badge>}
                   </h2>
                   <p className="text-small text-charcoal-600">
-                    {m.generic} Â· Available {m.available} ({m.unit}) Â· Reorder at {m.level}
+                    {m.generic} · Available {displayStock(m.available, m)}
+                    {!wholesale && ` (${m.unit})`} · Reorder at {displayStock(m.level, m)}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -414,8 +439,8 @@ function Stock({ branch, name }: { branch: string; name: string }) {
                         <tr key={b.id} className="border-t border-line-soft">
                           <td className="px-4 py-3">{b.batchNo}</td>
                           <td className="px-4 py-3">{b.expiry.slice(0, 10)}</td>
-                          <td className="px-4 py-3">{b.quantity}</td>
-                          <td className="px-4 py-3">{b.ledger}</td>
+                          <td className="px-4 py-3">{displayStock(b.quantity, m)}</td>
+                          <td className="px-4 py-3">{displayStock(b.ledger, m)}</td>
                           <td className="px-4 py-3">
                             {b.quantity !== b.ledger || b.quantity < 0 ? (
                               <Badge tone="danger">Check stock</Badge>
@@ -479,8 +504,8 @@ function Stock({ branch, name }: { branch: string; name: string }) {
                 </Badge>
               </h2>
               <p>
-                {r.createdAt.slice(0, 10)} Â· {r.kind} Â· Recorded {r.expected} Â· Counted{" "}
-                {r.counted}
+                {r.createdAt.slice(0, 10)} · {r.kind} · Recorded {countLabel(r.batchId, r.expected)}{" "}
+                · Counted {countLabel(r.batchId, r.counted)}
               </p>
               <p className="break-words text-small">{r.reason}</p>
               {approve && r.status === "PENDING" && (
@@ -561,20 +586,21 @@ function Stock({ branch, name }: { branch: string; name: string }) {
           onSubmit={submit}
         >
           <p className="font-semibold">
-            {title(action.medicine)} Â· {action.medicine.unit}{" "}
+            {title(action.medicine)} · {wholesale ? "Box" : action.medicine.unit}{" "}
             {"batch" in action && " Â· " + action.batch.batchNo}
           </p>
           {action.type === "history" && (
             <>
               <p>
-                On hand {action.batch.quantity} Â· Ledger {action.batch.ledger}
+                On hand {displayStock(action.batch.quantity, action.medicine)} · Ledger{" "}
+                {displayStock(action.batch.ledger, action.medicine)}
               </p>
               {history?.map((h) => (
                 <div key={h.id} className="border-t border-line-soft pt-2">
                   <p>
                     {new Date(h.createdAt).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })} Â·{" "}
                     {h.type} Â· {h.toBranchId === branch ? "+" : "âˆ’"}
-                    {h.quantity}
+                    {displayStock(h.quantity, action.medicine)}
                   </p>
                   <p className="break-all text-small text-charcoal-600">{h.documentId}</p>
                 </div>
@@ -584,11 +610,19 @@ function Stock({ branch, name }: { branch: string; name: string }) {
           {action.type === "level" && (
             <Field
               name="value"
-              label="Alert at or below this many units"
+              label={
+                wholesale
+                  ? "Alert at or below this many boxes"
+                  : "Alert at or below this many units"
+              }
               type="number"
               min={0}
               max={2147483647}
-              defaultValue={action.medicine.level}
+              defaultValue={
+                wholesale
+                  ? Math.floor(action.medicine.level / (boxFactor(action.medicine) ?? 1))
+                  : action.medicine.level
+              }
               required
             />
           )}
@@ -596,7 +630,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
             <>
               <Field
                 name="value"
-                label="Units needed"
+                label={wholesale ? "Boxes needed" : "Units needed"}
                 type="number"
                 min={1}
                 required
@@ -609,7 +643,9 @@ function Stock({ branch, name }: { branch: string; name: string }) {
                 const b = action.medicine.batches.find((b) => b.id === p.batchId);
                 return (
                   <p key={p.batchId}>
-                    {b?.batchNo} Â· {b?.expiry.slice(0, 10)} Â· {p.quantity} units
+                    {b?.batchNo} · {b?.expiry.slice(0, 10)} ·{" "}
+                    {displayStock(p.quantity, action.medicine)}
+                    {!wholesale && " units"}
                   </p>
                 );
               })}
@@ -617,7 +653,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
           )}
           {action.type === "count" && (
             <>
-              <p>Recorded quantity: {action.batch.quantity}</p>
+              <p>Recorded quantity: {displayStock(action.batch.quantity, action.medicine)}</p>
               <label className={labelStyle}>
                 Adjustment type
                 <select name="kind" className={selectStyle}>
@@ -628,7 +664,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
               </label>
               <Field
                 name="value"
-                label="Actual units remaining"
+                label={wholesale ? "Actual boxes remaining" : "Actual units remaining"}
                 type="number"
                 min={0}
                 max={2147483647}

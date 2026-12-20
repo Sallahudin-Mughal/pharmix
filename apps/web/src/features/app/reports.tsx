@@ -1,7 +1,7 @@
 ﻿"use client";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { fromPaisa, formatPKR } from "@pharmix/shared";
+import { fromPaisa, formatPKR, formatWholesaleBoxes } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { SkeletonRows } from "@/components/ui/skeleton";
@@ -144,6 +144,21 @@ export function Reports() {
     };
   }, [kind, days, from, to, user, branch, version, invalid, inventory, windowed]);
   const rows = result?.rows ?? [];
+  const wholesale = tenant?.businessType === "WHOLESALE";
+  function cell(row: Row, key: string) {
+    if (!wholesale) return row[key];
+    if (key === "unit") return "Box";
+    if (["units", "available", "threshold"].includes(key) && typeof row[key] === "number") {
+      return formatWholesaleBoxes(Number(row[key]), Number(row.boxFactor) || undefined);
+    }
+    if (key === "packSize" && typeof row.packSize === "number") {
+      const factor = Number(row.boxFactor);
+      return factor && row.packSize % factor === 0 ? row.packSize / factor : "Legacy pack";
+    }
+    return row[key];
+  }
+  const header = (key: string) =>
+    wholesale && key === "packSize" ? "Boxes per purchase pack" : labels[key];
   const pages = Math.ceil(rows.length / limit);
   const staff = result?.users.find((u) => u.id === user)?.name;
   const summary = [
@@ -167,7 +182,7 @@ export function Reports() {
     lock(true);
     notify("");
     try {
-      const table = rows.map((r) => keys.map((k) => r[k]));
+      const table = rows.map((r) => keys.map((k) => cell(r, k)));
       if (totals.some((n) => typeof n === "number")) table.push(totals);
       const data = table.map((row) =>
         row.map((v, i) =>
@@ -175,14 +190,7 @@ export function Reports() {
         ),
       );
       const { saveReport } = await import("./report-export");
-      await saveReport(
-        type,
-        title,
-        summary,
-        keys.map((k) => labels[k]),
-        data,
-        keys.map(cash),
-      );
+      await saveReport(type, title, summary, keys.map(header), data, keys.map(cash));
     } catch (e) {
       notify(messageOf(e, "Export failed"));
     } finally {
@@ -306,7 +314,7 @@ export function Reports() {
               <tr>
                 {keys.map((k) => (
                   <th scope="col" className={"px-4 py-3 " + (cash(k) ? "text-right" : "")} key={k}>
-                    {labels[k]}
+                    {header(k)}
                   </th>
                 ))}
               </tr>
@@ -326,7 +334,7 @@ export function Reports() {
                         (typeof r[k] === "number" && Number(r[k]) < 0 ? "text-danger-500" : "")
                       }
                     >
-                      {display(k, r[k])}
+                      {display(k, cell(r, k))}
                     </td>
                   ))}
                 </tr>

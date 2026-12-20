@@ -9,7 +9,7 @@ import {
   Param,
   Post,
 } from "@nestjs/common";
-import { toPaisa } from "@pharmix/shared";
+import { toPaisa, wholesaleBoxFactor } from "@pharmix/shared";
 import { z } from "zod";
 import { TenantContext } from "../../common/tenant/tenant-context";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -34,9 +34,11 @@ const stock = z
       .date()
       .refine((v) => v > today(), "Expiry must be in the future"),
     units: z.coerce.number().int().min(1).max(100000000),
+    stockUnit: z.enum(["Box", "Carton"]).optional(),
     packSize: z.coerce.number().int().min(1).max(10000),
     cost: positive,
     mrp: positive,
+    trade: positive.optional(),
   })
   .strict();
 const party = z.object({ name: text, phone: z.string().trim().max(40), balance: money }).strict();
@@ -105,22 +107,47 @@ class Onboarding {
       if (c.kind === "business") {
         await tx.tenant.update({ where: { id: tenantId }, data: { name: c.name } });
       } else if (c.kind === "stock") {
+        const tenant = await tx.tenant.findUniqueOrThrow({
+          where: { id: tenantId },
+          select: { businessType: true },
+        });
+        const wholesale = tenant.businessType === "WHOLESALE";
         const found = await tx.medicine.findMany({
           where: { barcode: { in: c.rows.map((r) => r.barcode) } },
-          select: { id: true, barcode: true },
+          select: {
+            id: true,
+            barcode: true,
+            unit: true,
+            units: { select: { name: true, factor: true } },
+          },
         });
-        const medicines = new Map(found.map((m) => [m.barcode, m.id]));
+        const medicines = new Map(found.map((m) => [m.barcode, m]));
         const existing = await tx.stockBatch.findMany({
           where: { branchId, medicineId: { in: found.map((m) => m.id) } },
           select: { batchNo: true, medicineId: true },
         });
         const keys = new Set(existing.map((b) => b.medicineId + ":" + b.batchNo.toLowerCase()));
         const batches = c.rows.map((r, i) => {
-          const medicineId = medicines.get(r.barcode);
-          if (!medicineId)
+          const medicine = medicines.get(r.barcode);
+          if (!medicine)
             throw new BadRequestException(
               "Row " + (i + 2) + ": add barcode " + r.barcode + " to Medicines first",
             );
+          const medicineId = medicine.id;
+          const boxFactor = wholesale ? wholesaleBoxFactor(medicine.unit, medicine.units) : 1;
+          if (
+            wholesale &&
+            (!r.stockUnit || !boxFactor || !r.trade || (r.stockUnit === "Carton" && r.packSize < 2))
+          )
+            throw new BadRequestException(
+              `Row ${i + 2}: provide a Box or Carton, its conversion and trade price`,
+            );
+          const packSize = wholesale
+            ? (r.stockUnit === "Box" ? 1 : r.packSize) * (boxFactor ?? 1)
+            : r.packSize;
+          const quantity = wholesale ? r.units * packSize : r.units;
+          if (quantity > 2147483647 || packSize > 2147483647)
+            throw new BadRequestException(`Row ${i + 2}: stock quantity is too large`);
           const key = medicineId + ":" + r.batch.toLowerCase();
           if (keys.has(key)) throw new BadRequestException("Duplicate batch at row " + (i + 2));
           keys.add(key);
@@ -132,11 +159,11 @@ class Onboarding {
             medicineId,
             batchNo: r.batch,
             expiry: new Date(r.expiry),
-            quantity: r.units,
-            packSize: r.packSize,
+            quantity,
+            packSize,
             packCostPaisa: r.cost,
             mrpPaisa: r.mrp,
-            tpPaisa: r.cost,
+            tpPaisa: r.trade ?? r.cost,
           };
         });
         await tx.stockBatch.createMany({ data: batches });

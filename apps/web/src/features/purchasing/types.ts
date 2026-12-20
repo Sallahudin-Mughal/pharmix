@@ -12,6 +12,7 @@ export type Line = {
   packs: number;
   packSize: number;
   packCostPaisa: number;
+  medicine?: { unit: string; units: { name: string; factor: number }[] };
 };
 export type Order = {
   id: string;
@@ -23,12 +24,14 @@ export type Order = {
   purchaseOrderItemRows: Line[];
 };
 export type Receipt = Omit<Order, "purchaseOrderItemRows"> & {
+  orderId?: string | null;
   totalPaisa: number;
   paidPaisa: number;
   returnedPaisa: number;
 };
 export type Batch = {
   id: string;
+  medicineId: string;
   batchNo: string;
   expiry: string;
   quantity: number;
@@ -37,7 +40,12 @@ export type Batch = {
   mrpPaisa: number;
   tpPaisa: number;
   item: { grnId: string; bonus: number; packs: number };
-  medicine: { brand: string; strength: string; unit: string };
+  medicine: {
+    brand: string;
+    strength: string;
+    unit: string;
+    units?: { name: string; factor: number }[];
+  };
 };
 export type Snapshot = {
   suppliers: Supplier[];
@@ -65,4 +73,5 @@ export type Snapshot = {
   }[];
 };
 export const day = (v: string) => v.slice(0, 10);
-export const due = (r: Receipt) => Math.max(0, r.totalPaisa - r.paidPaisa - r.returnedPaisa);
+export const due = (r: Receipt) =>
+  r.status === "VOID" ? 0 : Math.max(0, r.totalPaisa - r.paidPaisa - r.returnedPaisa);

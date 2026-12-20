@@ -59,6 +59,12 @@ export const TrashIcon = (props: IconProps) => (
   </Svg>
 );
 
+export const PrinterIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M6 14h12v7H6zM18 12h1" />
+  </Svg>
+);
+
 export const LockIcon = (props: IconProps) => (
   <Svg {...props}>
     <rect x="5" y="10.5" width="14" height="9.5" rx="2" />

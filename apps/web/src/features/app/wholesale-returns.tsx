@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatPKR } from "@pharmix/shared";
+import { formatPKR, wholesalePackKind } from "@pharmix/shared";
 import { Alert } from "@/components/ui/alert";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,8 @@ type ReturnRow = Note & {
     label: string;
     batchNo: string;
     expiry: string;
+    unit: string;
+    factor: number;
     batch: { item: { grn: { supplier: { name: string } } } | null };
   };
   expiryClaim: Claim | null;
@@ -37,7 +39,16 @@ type Data = {
   returns: ReturnRow[];
   canManageClaims: boolean;
 };
-type Line = { id: string; label: string; batchNo: string; expiry: string; remaining: number };
+type Line = {
+  id: string;
+  label: string;
+  batchNo: string;
+  expiry: string;
+  remaining: number;
+  unit: string;
+  factor: number;
+};
+const wholePacks = (line: Line) => Math.floor(line.remaining / line.factor);
 const money = (paisa: number) => formatPKR(BigInt(paisa));
 const reasons = { EXPIRED: "Expired", DAMAGED: "Damaged", NEAR_EXPIRY: "Near expiry" };
 
@@ -84,7 +95,10 @@ export function WholesaleReturns({
     let live = true;
     request<Line[]>(path + "/returns/" + saleId)
       .then((result) => {
-        if (live) setLines(result);
+        if (live)
+          setLines(
+            result.filter((line) => wholesalePackKind(line.unit ?? "") && wholePacks(line) > 0),
+          );
       })
       .catch((cause) => {
         if (live) {
@@ -110,6 +124,7 @@ export function WholesaleReturns({
 
   async function record(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!line) return;
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     fail("");
@@ -122,6 +137,7 @@ export function WholesaleReturns({
           saleId,
           saleItemId: lineId,
           quantity: Number(fields.get("quantity")),
+          stockUnit: wholesalePackKind(line.unit),
           reason: fields.get("reason"),
           method: fields.get("method"),
         },
@@ -239,7 +255,8 @@ export function WholesaleReturns({
                     <option value="">Select medicine and batch</option>
                     {lines.map((row) => (
                       <option key={row.id} value={row.id}>
-                        {row.label} · Batch {row.batchNo} · {row.remaining} paid units remaining
+                        {row.label} · Batch {row.batchNo} · {wholePacks(row)}{" "}
+                        {wholesalePackKind(row.unit)} available
                       </option>
                     ))}
                   </select>
@@ -250,11 +267,15 @@ export function WholesaleReturns({
                   <div className="grid gap-3 sm:grid-cols-3">
                     <Field
                       key={line.id}
-                      label="Base units to return"
+                      label={
+                        wholesalePackKind(line.unit) === "Box"
+                          ? "Boxes to return"
+                          : "Cartons to return"
+                      }
                       type="number"
                       name="quantity"
                       min={1}
-                      max={line.remaining}
+                      max={wholePacks(line)}
                       defaultValue={1}
                       required
                     />
@@ -323,7 +344,10 @@ export function WholesaleReturns({
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-3">
-                        {reasons[row.reason]} · {row.quantity} units
+                        {reasons[row.reason]} ·{" "}
+                        {wholesalePackKind(row.saleItem.unit ?? "")
+                          ? `${Math.floor(row.quantity / row.saleItem.factor)} ${wholesalePackKind(row.saleItem.unit)}${row.quantity % row.saleItem.factor ? " + partial pack" : ""}`
+                          : "Historic return"}
                         <span className="block">{money(row.amountPaisa)}</span>
                       </td>
                       <td className="min-w-40 px-3 py-3">

@@ -32,6 +32,7 @@ export type Medicine = {
   unit?: string;
   price?: string;
   buyingPrice?: string | null;
+  receivedCost?: { packSize: number; packCost: string };
   globalId?: string | null;
   schedule?: string | null;
   controlled?: boolean;

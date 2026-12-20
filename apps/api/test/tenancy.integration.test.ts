@@ -252,6 +252,14 @@ describe("Phase 2 tenancy", () => {
 
     const me = await agent.get("/api/v1/auth/me").expect(200);
     expect(me.body.tenant.id).toBe(betaId);
+
+    const refresh = () =>
+      request(http as never)
+        .post("/api/v1/auth/refresh")
+        .send({ refreshToken: betaRefresh });
+    const competing = await Promise.all([refresh(), refresh()]);
+    expect(competing.map((response) => response.status).sort()).toEqual([200, 401]);
+    betaRefresh = competing.find((response) => response.status === 200)!.body.refreshToken;
   });
 
   it("resets a password, revoking existing sessions", async () => {

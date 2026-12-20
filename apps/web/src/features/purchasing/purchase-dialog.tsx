@@ -11,6 +11,7 @@ export function PurchaseDialog({
   onSubmit,
   children,
   wide = false,
+  destructive = false,
 }: {
   title: string;
   submitLabel: string;
@@ -20,6 +21,7 @@ export function PurchaseDialog({
   onSubmit: (data: FormData) => void;
   children: ReactNode;
   wide?: boolean;
+  destructive?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -70,7 +72,13 @@ export function PurchaseDialog({
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit">{busy ? "Saving…" : submitLabel}</Button>
+            <Button
+              type="submit"
+              disabled={busy}
+              className={destructive ? "bg-none bg-danger-500 shadow-none" : undefined}
+            >
+              {busy ? "Saving…" : submitLabel}
+            </Button>
           </div>
         </footer>
       </form>

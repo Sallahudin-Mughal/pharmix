@@ -6,6 +6,9 @@ import { day, type Snapshot } from "./types";
 
 const entryTypes: Record<string, { label: string; tone: BadgeProps["tone"] }> = {
   GRN: { label: "Goods receipt", tone: "cobalt" },
+  PURCHASE_CORRECTION: { label: "Stock correction", tone: "warning" },
+  PURCHASE_BATCH_REMOVED: { label: "Batch removed", tone: "warning" },
+  PURCHASE_VOID: { label: "Receipt removed", tone: "neutral" },
   PAYMENT: { label: "Payment", tone: "success" },
   RETURN: { label: "Purchase return", tone: "warning" },
   OPENING: { label: "Opening balance", tone: "neutral" },

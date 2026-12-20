@@ -55,13 +55,13 @@ afterAll(async () => {
   await app?.close();
 });
 
-async function signup(prefix: string) {
+async function signup(prefix: string, businessType: "BOTH" | "WHOLESALE" = "BOTH") {
   const slug = prefix + "-" + randomUUID().slice(0, 8);
   const response = await request(app.getHttpServer())
     .post("/auth/signup")
     .send({
       businessName: slug,
-      businessType: "BOTH",
+      businessType,
       slug,
       email: slug + "@pharmix.test",
       password: "Customer#2026",
@@ -73,12 +73,397 @@ async function signup(prefix: string) {
 }
 
 describe("Phase 13 customers and credit control", () => {
+  it("receives wholesale boxes and cartons while retaining legacy stock conversions", async () => {
+    const http = request(app.getHttpServer());
+    const auth = { type: "bearer" } as const;
+    const token = await signup("packs", "WHOLESALE");
+    const tenantId = tenants.at(-1)!;
+    const branch = (await http.get("/branches").auth(token, auth).expect(200)).body.branches[0].id;
+    const url = "/purchasing/" + branch;
+    for (const [group, name] of [
+      ["manufacturer", item.manufacturer],
+      ["category", item.category],
+      ["taxCategory", item.taxCategory],
+    ]) {
+      await http
+        .post("/catalog/references/" + group)
+        .auth(token, auth)
+        .send({ name })
+        .expect(201);
+    }
+    await http.post("/catalog/medicines").auth(token, auth).send(item).expect(400);
+    const medicine = (
+      await http
+        .post("/catalog/medicines")
+        .auth(token, auth)
+        .send({
+          ...item,
+          unit: "Box",
+          units: [{ name: "Carton", factor: 10 }],
+        })
+        .expect(201)
+    ).body.id;
+    const legacy = await db.withTenant(tenantId, async (tx) => {
+      const boxed = await tx.medicine.findUniqueOrThrow({ where: { id: medicine } });
+      const legacy = await tx.medicine.create({
+        data: { ...boxed, id: randomUUID(), brand: boxed.brand + " legacy", unit: "Tablet" },
+      });
+      await tx.medicineUnit.create({
+        data: { tenantId, medicineId: legacy.id, name: "Box", factor: 100 },
+      });
+      return legacy.id;
+    });
+    const supplierId = (
+      await http
+        .post(url)
+        .auth(token, auth)
+        .send({
+          action: "supplier",
+          name: "Pack supplier",
+          contact: "",
+          ntn: "",
+          strn: "",
+          termsDays: 0,
+        })
+        .expect(201)
+    ).body.id;
+    const receive = (lines: object[], expected = 201) =>
+      http
+        .post(url)
+        .auth(token, auth)
+        .send({ action: "receive", supplierId, lines })
+        .expect(expected);
+    const batch = {
+      medicineId: medicine,
+      packs: 2,
+      packSize: 1,
+      packCostPaisa: "12.00",
+      batchNo: "BOX-1",
+      expiry: "2099-01-01",
+      bonus: 0,
+      mrpPaisa: "20.00",
+      tpPaisa: "15.00",
+    };
+    const stockOptions = async () =>
+      (await http.get(`/wholesale/${branch}`).auth(token, auth).expect(200)).body.medicines;
+    expect(await stockOptions()).toContainEqual(
+      expect.objectContaining({ id: medicine, availableStock: 0 }),
+    );
+    await receive([batch], 400);
+    await receive([{ ...batch, stockUnit: "Box" }]);
+    const groupedPrices = {
+      ...batch,
+      batchNo: "GROUPED-PRICES",
+      expiry: "2099-02-01",
+      stockUnit: "Carton",
+      packSize: 10,
+      packCostPaisa: "1,920",
+      mrpPaisa: " 2,750.00 ",
+      tpPaisa: "2,330",
+    };
+    await receive([{ ...groupedPrices, tpPaisa: "2,33" }], 400);
+    await receive([
+      groupedPrices,
+      { ...batch, batchNo: "CTN-1", stockUnit: "Carton", packSize: 10 },
+      {
+        ...batch,
+        batchNo: "CTN-LEGACY",
+        stockUnit: "Carton",
+        packSize: 10,
+        medicineId: legacy,
+        bonus: 1,
+      },
+    ]);
+    const snapshot = (await http.get(url).auth(token, auth).expect(200)).body;
+    expect(snapshot.batches).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          batchNo: "GROUPED-PRICES",
+          packCostPaisa: 192000,
+          mrpPaisa: 275000,
+          tpPaisa: 233000,
+        }),
+        expect.objectContaining({ batchNo: "BOX-1", quantity: 2, packSize: 1 }),
+        expect.objectContaining({ batchNo: "CTN-1", quantity: 20, packSize: 10 }),
+        expect.objectContaining({ batchNo: "CTN-LEGACY", quantity: 3000, packSize: 1000 }),
+      ]),
+    );
+    const legacyBatch = snapshot.batches.find(
+      (row: { batchNo: string }) => row.batchNo === "CTN-LEGACY",
+    );
+    await http
+      .post(url)
+      .auth(token, auth)
+      .send({
+        action: "return",
+        supplierId,
+        batchId: legacyBatch.id,
+        stockUnit: "Box",
+        quantity: 1,
+        reason: "Fixture",
+      })
+      .expect(201);
+    const returned = (await http.get(url).auth(token, auth).expect(200)).body;
+    expect(returned.batches.find((row: { id: string }) => row.id === legacyBatch.id).quantity).toBe(
+      2900,
+    );
+    await db.withTenant(tenantId, (tx) =>
+      tx.stockBatch.updateMany({
+        where: { branchId: branch, batchNo: groupedPrices.batchNo },
+        data: { expiry: new Date("2000-01-01") },
+      }),
+    );
+    expect(await stockOptions()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: medicine, availableStock: 22 }),
+        expect.objectContaining({ id: legacy, availableStock: 2900 }),
+      ]),
+    );
+    const medicinePage = (await http.get("/catalog?limit=30").auth(token, auth).expect(200)).body;
+    expect(medicinePage.items).toContainEqual(
+      expect.objectContaining({
+        id: legacy,
+        buyingPrice: null,
+        receivedCost: { packCost: "12.00", packSize: 1000 },
+      }),
+    );
+    const customer = (
+      await http
+        .post("/customers/" + branch)
+        .auth(token, auth)
+        .send({
+          action: "save",
+          name: "Box test customer",
+          customerType: "PHARMACY",
+          phone: "03000020101",
+          ntn: "",
+          strn: "",
+          filerStatus: "UNREGISTERED",
+          licenseNo: "BOX-FIXTURE",
+          licenseExpiry: "2099-01-01",
+          creditLimit: "1000",
+          creditDays: 7,
+        })
+        .expect(201)
+    ).body.id;
+    const invoice = {
+      customerId: customer,
+      items: [{ medicineId: medicine, unit: "Carton", quantity: 1 }],
+    };
+    // Hold a pricing read longer than Prisma's default transaction lifetime.
+    let signalPricingLocked!: () => void;
+    const pricingLocked = new Promise<void>((resolve) => {
+      signalPricingLocked = resolve;
+    });
+    const holdPricing = db.withTenant(
+      tenantId,
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE price_lists IN ACCESS EXCLUSIVE MODE`;
+        signalPricingLocked();
+        await tx.$executeRaw`SELECT pg_sleep(6)`;
+      },
+      { timeout: 12000 },
+    );
+    await Promise.race([pricingLocked, holdPricing]);
+    const [quoteResponse] = await Promise.all([
+      http.post(`/wholesale/${branch}/quote`).auth(token, auth).send(invoice).expect(201),
+      holdPricing,
+    ]);
+    const quote = quoteResponse.body;
+    expect(quote).toMatchObject({ issues: [], totalPaisa: 4200, lines: [{ paidUnits: 10 }] });
+    const postPurchase = (values: object, status = 201) =>
+      http
+        .post(url)
+        .auth(token, auth)
+        .send({ supplierId, ...values })
+        .expect(status);
+    const boxBatch = snapshot.batches.find((row: { batchNo: string }) => row.batchNo === "BOX-1");
+    await postPurchase({
+      action: "correctStock",
+      batchId: boxBatch.id,
+      line: {
+        ...batch,
+        stockUnit: "Box",
+        packs: 3,
+        packCostPaisa: "10.00",
+        batchNo: "BOX-CORRECTED",
+      },
+    });
+    const corrected = (await http.get(url).auth(token, auth).expect(200)).body;
+    expect(corrected.batches).toContainEqual(
+      expect.objectContaining({ id: boxBatch.id, batchNo: "BOX-CORRECTED", quantity: 3 }),
+    );
+    expect(corrected.receipts).toContainEqual(
+      expect.objectContaining({ id: boxBatch.item.grnId, totalPaisa: 3000 }),
+    );
+    expect(corrected.ledger).toContainEqual(
+      expect.objectContaining({
+        documentId: boxBatch.item.grnId,
+        type: "PURCHASE_CORRECTION",
+        creditPaisa: 600,
+      }),
+    );
+    await postPurchase({ action: "voidReceipt", grnId: legacyBatch.item.grnId }, 400);
+    await postPurchase({ action: "voidReceipt", grnId: boxBatch.item.grnId });
+    await postPurchase({ action: "voidReceipt", grnId: boxBatch.item.grnId }, 400);
+    await postPurchase(
+      { action: "pay", grnId: boxBatch.item.grnId, method: "Cash", amountPaisa: "1.00" },
+      400,
+    );
+    const voided = (await http.get(url).auth(token, auth).expect(200)).body;
+    expect(voided.batches).toContainEqual(
+      expect.objectContaining({ id: boxBatch.id, quantity: 0 }),
+    );
+    expect(voided.receipts).toContainEqual(
+      expect.objectContaining({ id: boxBatch.item.grnId, status: "VOID" }),
+    );
+    expect(voided.ledger).toContainEqual(
+      expect.objectContaining({
+        documentId: boxBatch.item.grnId,
+        type: "PURCHASE_VOID",
+        debitPaisa: 3000,
+      }),
+    );
+    const multiReceipt = (
+      await receive([
+        { ...batch, stockUnit: "Box", batchNo: "REMOVE-ONE" },
+        { ...batch, stockUnit: "Box", batchNo: "KEEP-ONE" },
+      ])
+    ).body.id;
+    const multi = (await http.get(url).auth(token, auth).expect(200)).body;
+    const remove = multi.batches.find((row: { batchNo: string }) => row.batchNo === "REMOVE-ONE");
+    await postPurchase({ action: "removeBatch", batchId: remove.id });
+    await postPurchase({ action: "removeBatch", batchId: remove.id }, 400);
+    const remaining = (await http.get(url).auth(token, auth).expect(200)).body;
+    expect(remaining.batches).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: remove.id, quantity: 0 }),
+        expect.objectContaining({ batchNo: "KEEP-ONE", quantity: 2 }),
+      ]),
+    );
+    expect(remaining.receipts).toContainEqual(
+      expect.objectContaining({ id: multiReceipt, totalPaisa: 2400, status: "UNPAID" }),
+    );
+    await postPurchase({
+      action: "pay",
+      grnId: multiReceipt,
+      method: "Cash",
+      amountPaisa: "24.00",
+    });
+    await postPurchase({ action: "voidReceipt", grnId: multiReceipt }, 400);
+    const singleReceipt = (await receive([{ ...batch, stockUnit: "Box", batchNo: "REMOVE-LAST" }]))
+      .body.id;
+    const single = (await http.get(url).auth(token, auth).expect(200)).body.batches.find(
+      (row: { batchNo: string }) => row.batchNo === "REMOVE-LAST",
+    );
+    // Exercise a supplier lock that outlasts Prisma's default five-second transaction.
+    async function afterSupplierLock<T>(submit: () => PromiseLike<T>) {
+      let signalLocked!: () => void;
+      const locked = new Promise<void>((resolve) => {
+        signalLocked = resolve;
+      });
+      const holder = db.withTenant(
+        tenantId,
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM suppliers WHERE id=${supplierId}::uuid FOR UPDATE`;
+          signalLocked();
+          await tx.$executeRaw`SELECT pg_sleep(6)`;
+        },
+        { timeout: 12000 },
+      );
+      await Promise.race([locked, holder]);
+      const [response] = await Promise.all([submit(), holder]);
+      return response;
+    }
+    await afterSupplierLock(() => postPurchase({ action: "removeBatch", batchId: single.id }));
+    const removedLast = (await http.get(url).auth(token, auth).expect(200)).body;
+    expect(removedLast.receipts).toContainEqual(
+      expect.objectContaining({ id: singleReceipt, status: "VOID" }),
+    );
+    expect(removedLast.ledger).toContainEqual(
+      expect.objectContaining({
+        documentId: singleReceipt,
+        type: "PURCHASE_BATCH_REMOVED",
+        debitPaisa: 2400,
+      }),
+    );
+    const bulk = Array.from({ length: 50 }, (_, i) => ({
+      ...batch,
+      stockUnit: "Box",
+      batchNo: `BULK-${i + 1}`,
+    }));
+    await receive([...bulk.slice(0, 49), { ...bulk[49], expiry: "2000-01-01" }], 400);
+    const rejected = (await http.get(url).auth(token, auth).expect(200)).body;
+    expect(rejected.receipts).toHaveLength(removedLast.receipts.length);
+    expect(rejected.batches).toHaveLength(removedLast.batches.length);
+    const receivedBulk = await afterSupplierLock(() => receive(bulk));
+    const posted = (await http.get(url).auth(token, auth).expect(200)).body;
+    expect(posted.receipts).toContainEqual(
+      expect.objectContaining({ id: receivedBulk.body.id, totalPaisa: 120000 }),
+    );
+    expect(
+      posted.batches.filter(
+        (row: { item: { grnId: string } }) => row.item.grnId === receivedBulk.body.id,
+      ),
+    ).toHaveLength(50);
+    const wholesalePath = `/wholesale/${branch}`;
+    const previewInvoice = () =>
+      http.post(`${wholesalePath}/quote`).auth(token, auth).send(invoice).expect(201);
+    const beforeSale = (await previewInvoice()).body;
+    const checkoutInvoice = (payment: string, version: string) =>
+      http
+        .post(`${wholesalePath}/checkout`)
+        .auth(token, auth)
+        .send({
+          invoice,
+          version,
+          payment,
+          requestId: randomUUID(),
+        })
+        .expect(201);
+    const savedInvoice = (await checkoutInvoice("CREDIT", beforeSale.version)).body;
+    const invoiceUrl = `${wholesalePath}/invoices/${savedInvoice.id}`;
+    const updated = (
+      await http
+        .patch(invoiceUrl)
+        .auth(token, auth)
+        .send({ remarks: "Updated packing instructions" })
+        .expect(200)
+    ).body;
+    expect(updated).toMatchObject({
+      number: savedInvoice.number,
+      totalPaisa: savedInvoice.totalPaisa,
+      details: { remarks: "Updated packing instructions" },
+    });
+    await http.delete(invoiceUrl).auth(token, auth).expect(200);
+    await http.delete(invoiceUrl).auth(token, auth).expect(200);
+    await http.get(invoiceUrl).auth(token, auth).expect(404);
+    const afterDelete = (await previewInvoice()).body;
+    expect(afterDelete).toMatchObject({
+      version: beforeSale.version,
+      credit: { outstandingPaisa: 0 },
+    });
+    const recentAfterDelete = (await http.get(wholesalePath).auth(token, auth).expect(200)).body
+      .recent;
+    expect(recentAfterDelete).not.toContainEqual(expect.objectContaining({ id: savedInvoice.id }));
+    const paidInvoice = (await checkoutInvoice("CASH", afterDelete.version)).body;
+    await http.delete(`${wholesalePath}/invoices/${paidInvoice.id}`).auth(token, auth).expect(409);
+    await http
+      .get("/reports/" + branch + "?kind=stock")
+      .auth(token, auth)
+      .expect(200);
+    await http
+      .get("/reports/" + branch + "?kind=low")
+      .auth(token, auth)
+      .expect(200);
+  });
+
   it("keeps the customer ledger, licensing, credit limits, payments, aging and imports consistent", async () => {
     const http = request(app.getHttpServer());
     const auth = { type: "bearer" } as const;
     const token = await signup("customer");
+    const tenantId = tenants.at(-1)!;
     const otherToken = await signup("outsider");
-    const tenantId = tenants[0];
     const branch = (await http.get("/branches").auth(token, auth).expect(200)).body.branches[0].id;
     const url = "/customers/" + branch;
     const post = (body: object, status = 201, bearer = token) =>
@@ -199,6 +584,7 @@ describe("Phase 13 customers and credit control", () => {
       await post({
         ...details,
         name: "Test hospital",
+        phone: "03001234568",
         licenseNo: "H-" + randomUUID(),
         customerType: "HOSPITAL",
       })
@@ -548,6 +934,7 @@ describe("Phase 13 customers and credit control", () => {
     const billCustomer = {
       ...details,
       name: "Wholesale invoice test",
+      phone: "03001234569",
       licenseNo: "WS-" + suffix,
       creditLimit: "1",
     };
@@ -602,7 +989,7 @@ describe("Phase 13 customers and credit control", () => {
     const invoice = {
       customerId: buyerId,
       items: [
-        { medicineId, unit: "Strip", quantity: 1 },
+        { medicineId, unit: "Box", quantity: 1, warranty: true },
         ...extraIds.map((medicineId, i) => ({
           medicineId,
           unit: i === 0 ? "Carton" : "Box",
@@ -610,6 +997,27 @@ describe("Phase 13 customers and credit control", () => {
         })),
       ],
     };
+    const wholesaleOptions = (await http.get(wholesale).auth(token, auth).expect(200)).body;
+    expect(
+      wholesaleOptions.medicines.find((medicine: { id: string }) => medicine.id === medicineId)
+        .units,
+    ).toEqual([{ name: "Box", factor: 100 }]);
+    const stripInvoice = {
+      customerId: buyerId,
+      items: [{ medicineId, unit: "Strip", quantity: 1 }],
+    };
+    const stripPreview = (
+      await http
+        .post(wholesale + "/quote")
+        .auth(token, auth)
+        .send(stripInvoice)
+        .expect(201)
+    ).body;
+    expect(stripPreview).toMatchObject({
+      version: null,
+      lines: [],
+      issues: [{ medicineId, message: "Wholesale invoices require Box or Carton units." }],
+    });
     const quoteResponse = await http
       .post(wholesale + "/quote")
       .auth(token, auth)
@@ -618,23 +1026,56 @@ describe("Phase 13 customers and credit control", () => {
     const wholesaleQuote = quoteResponse.body;
     expect(wholesaleQuote.lines).toHaveLength(50);
     expect(wholesaleQuote.lines[0]).toMatchObject({
-      paidUnits: 10,
-      bonus: 1,
-      discount: 500,
-      total: 9500,
+      paidUnits: 100,
+      bonus: 10,
+      discount: 5000,
+      total: 95000,
     });
     expect(wholesaleQuote.lines[1]).toMatchObject({ paidUnits: 200, bonus: 0, total: 190000 });
+    expect(wholesaleQuote.document).toMatchObject({
+      number: null,
+      customerName: billCustomer.name,
+      itemCount: 50,
+      previousBalancePaisa: 0,
+      totalPaisa: 4845000,
+    });
+    expect(wholesaleQuote.document.lines.slice(0, 2)).toMatchObject([
+      { batchNo: "WHOLESALE", packRatePaisa: 100000, paidUnits: 100, warranty: true },
+      { batchNo: "WS50", packRatePaisa: 200000, paidUnits: 200, warranty: false },
+    ]);
+    const quoteWithoutWarranty = (
+      await http
+        .post(wholesale + "/quote")
+        .auth(token, auth)
+        .send({
+          ...invoice,
+          items: invoice.items.map(({ medicineId, unit, quantity }) => ({
+            medicineId,
+            unit,
+            quantity,
+          })),
+        })
+        .expect(201)
+    ).body;
+    expect(quoteWithoutWarranty.version).toBe(wholesaleQuote.version);
     const saveBody = {
       invoice,
-      version: wholesaleQuote.version,
+      version: quoteWithoutWarranty.version,
       requestId: randomUUID(),
       payment: "CREDIT",
+      details: {
+        customerAddress: "Test Market",
+        sellerLicence: "TEST-LICENCE",
+        remarks: "Deliver tomorrow",
+        warrantyTerms: "Fixture warranty terms.",
+      },
     };
     const saveInvoice = (body: object) =>
       http
         .post(wholesale + "/checkout")
         .auth(token, auth)
         .send(body);
+    await saveInvoice({ ...saveBody, invoice: stripInvoice }).expect(400);
     await saveInvoice(saveBody).expect(403);
     await post({
       ...billCustomer,
@@ -652,10 +1093,40 @@ describe("Phase 13 customers and credit control", () => {
           .expect(200)
       ).body.rows[0];
     const priorProfit = await profit();
-    const committed = (await saveInvoice(saveBody).expect(201)).body;
+    // A competing checkout may hold a batch lock beyond the default transaction lifetime.
+    let signalBatchLocked!: () => void;
+    const batchLocked = new Promise<void>((resolve) => {
+      signalBatchLocked = resolve;
+    });
+    const holdBatch = db.withTenant(
+      tenantId,
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM stock_batches WHERE branch_id=${branch}::uuid AND batch_no='WS50' FOR UPDATE`;
+        signalBatchLocked();
+        await tx.$executeRaw`SELECT pg_sleep(6)`;
+      },
+      { timeout: 12000 },
+    );
+    await Promise.race([batchLocked, holdBatch]);
+    const [response] = await Promise.all([saveInvoice(saveBody).expect(201), holdBatch]);
+    const committed = response.body;
     expect(committed.number).toContain("WSALE");
-    expect(committed.totalPaisa).toBe(4759500);
+    expect(committed.totalPaisa).toBe(4845000);
     expect((await saveInvoice(saveBody).expect(201)).body.id).toBe(committed.id);
+    const documentRoute = wholesale + "/invoices/" + committed.id;
+    const printDocument = (await http.get(documentRoute).auth(token, auth).expect(200)).body;
+    expect(printDocument).toMatchObject({
+      number: committed.number,
+      issuedBy: "Customer Owner",
+      details: saveBody.details,
+      totalPaisa: committed.totalPaisa,
+      previousBalancePaisa: 0,
+      paidAtIssuePaisa: 0,
+    });
+    expect(printDocument.lines.filter((line: { warranty: boolean }) => line.warranty)).toHaveLength(
+      1,
+    );
+    await http.get(documentRoute).auth(otherToken, auth).expect(403);
     const stored = await db.withTenant(tenantId, async (tx) => ({
       lines: await tx.saleItem.findMany({ where: { saleId: committed.id } }),
       moves: await tx.stockMovement.findMany({ where: { documentId: committed.id } }),
@@ -667,16 +1138,16 @@ describe("Phase 13 customers and credit control", () => {
       }),
     }));
     expect(stored.lines).toHaveLength(50);
-    expect(stored.lines.reduce((sum, line) => sum + line.costTotalPaisa, 0n)).toBe(501100n);
+    expect(stored.lines.reduce((sum, line) => sum + line.costTotalPaisa, 0n)).toBe(511000n);
     expect(stored.moves.filter((move) => move.type === "SALE")).toHaveLength(50);
     expect(stored.moves.filter((move) => move.type === "SALE_BONUS")).toMatchObject([
-      { quantity: 1 },
+      { quantity: 10 },
     ]);
-    expect(stored.ledger).toMatchObject([{ type: "SALE", debitPaisa: 4759500n }]);
+    expect(stored.ledger).toMatchObject([{ type: "SALE", debitPaisa: 4845000n }]);
     expect(stored.carton.quantity).toBe(100);
     const nextProfit = await profit();
-    expect(nextProfit.costPaisa - priorProfit.costPaisa).toBe(501100);
-    expect(nextProfit.profitPaisa - priorProfit.profitPaisa).toBe(4258400);
+    expect(nextProfit.costPaisa - priorProfit.costPaisa).toBe(511000);
+    expect(nextProfit.profitPaisa - priorProfit.profitPaisa).toBe(4334000);
     await http.get(wholesale).auth(otherToken, auth).expect(403);
 
     const returnedLine = stored.lines.find((line) => line.medicineId === medicineId)!;
@@ -684,7 +1155,7 @@ describe("Phase 13 customers and credit control", () => {
       requestId: randomUUID(),
       saleId: committed.id,
       saleItemId: returnedLine.id,
-      quantity: 10,
+      quantity: 100,
       reason: "DAMAGED",
       method: "CASH",
     };
@@ -694,7 +1165,7 @@ describe("Phase 13 customers and credit control", () => {
         .auth(token, auth)
         .send(body);
     const note = (await recordReturn(returnBody).expect(201)).body;
-    expect(note).toMatchObject({ amountPaisa: 9500, refundPaisa: 0 });
+    expect(note).toMatchObject({ amountPaisa: 95000, refundPaisa: 0 });
     expect((await recordReturn(returnBody).expect(201)).body.id).toBe(note.id);
     await recordReturn({ ...returnBody, requestId: randomUUID(), quantity: 1 }).expect(400);
     const claim = (body: object, bearer = token) =>
@@ -735,11 +1206,127 @@ describe("Phase 13 customers and credit control", () => {
       restocks: await tx.stockMovement.count({ where: { documentId: note.id } }),
       sale: await tx.sale.findUniqueOrThrow({ where: { id: committed.id } }),
     }));
-    expect(reconciled.credit?.creditPaisa).toBe(9500n);
+    expect(reconciled.credit?.creditPaisa).toBe(95000n);
     expect(reconciled.restocks).toBe(0);
-    expect(reconciled.sale.returnedPaisa).toBe(9500n);
+    expect(reconciled.sale.returnedPaisa).toBe(95000n);
     const afterReturn = await profit();
-    expect(afterReturn.profitPaisa - nextProfit.profitPaisa).toBe(-9500);
+    expect(afterReturn.profitPaisa - nextProfit.profitPaisa).toBe(-95000);
     expect(afterReturn.costPaisa).toBe(nextProfit.costPaisa);
+    expect((await http.get(documentRoute).auth(token, auth).expect(200)).body).toEqual(
+      printDocument,
+    );
+
+    const stockPricedMedicine = extraIds[0]!;
+    await db.withTenant(tenantId, (tx) =>
+      tx.priceListItem.deleteMany({ where: { listId, medicineId: stockPricedMedicine } }),
+    );
+    await http
+      .post("/purchasing/" + branch)
+      .auth(token, auth)
+      .send({
+        action: "receive",
+        supplierId,
+        lines: [
+          { batchNo: "TRADE-1", expiry: "2097-01-01", packSize: 30, tpPaisa: "100.00" },
+          { batchNo: "TRADE-2", expiry: "2098-01-01", packSize: 40, tpPaisa: "50.01" },
+        ].map((batch) => ({
+          ...batch,
+          medicineId: stockPricedMedicine,
+          packs: 3,
+          packCostPaisa: "10",
+          bonus: 0,
+          mrpPaisa: "200",
+        })),
+      })
+      .expect(201);
+    const stockInvoice = {
+      customerId: buyerId,
+      items: [{ medicineId: stockPricedMedicine, unit: "Carton", quantity: 1 }],
+    };
+    const quoteStock = () =>
+      http
+        .post(wholesale + "/quote")
+        .auth(token, auth)
+        .send(stockInvoice);
+    const stockQuote = (await quoteStock().expect(201)).body;
+    expect(stockQuote).toMatchObject({
+      subtotalPaisa: 43753,
+      totalPaisa: 43753,
+      lines: [{ list: "Stock trade price", packRatePaisa: null, paidUnits: 200 }],
+      document: {
+        lines: [
+          { batchNo: "TRADE-1", paidUnits: 90, packRatePaisa: 66667, totalPaisa: 30000 },
+          { batchNo: "TRADE-2", paidUnits: 110, packRatePaisa: 25005, totalPaisa: 13753 },
+        ],
+      },
+    });
+    await db.withTenant(tenantId, (tx) =>
+      tx.priceList.update({ where: { id: listId }, data: { isDefault: false } }),
+    );
+    const noListQuote = (await quoteStock().expect(201)).body;
+    expect(noListQuote.totalPaisa).toBe(43753);
+    const stockSale = (
+      await saveInvoice({
+        invoice: stockInvoice,
+        version: noListQuote.version,
+        requestId: randomUUID(),
+        payment: "CASH",
+      }).expect(201)
+    ).body;
+    expect(stockSale.totalPaisa).toBe(43753);
+    const stockPrint = (
+      await http
+        .get(wholesale + "/invoices/" + stockSale.id)
+        .auth(token, auth)
+        .expect(200)
+    ).body;
+    expect(stockPrint.lines).toEqual(stockQuote.document.lines);
+
+    await db.withTenant(tenantId, (tx) =>
+      tx.priceList.update({ where: { id: listId }, data: { isDefault: true } }),
+    );
+    const readyMedicine = extraIds[1]!;
+    const mixedInvoice = {
+      customerId: buyerId,
+      items: [
+        { medicineId: stockPricedMedicine, unit: "Carton", quantity: 2 },
+        { medicineId: readyMedicine, unit: "Box", quantity: 1 },
+      ],
+    };
+    const mixedQuote = (
+      await http
+        .post(wholesale + "/quote")
+        .auth(token, auth)
+        .send(mixedInvoice)
+        .expect(201)
+    ).body;
+    expect(mixedQuote).toMatchObject({
+      version: null,
+      document: null,
+      subtotalPaisa: 100000,
+      discountPaisa: 5000,
+      totalPaisa: 95000,
+      issues: [
+        {
+          medicineId: stockPricedMedicine,
+          message: "Full carton available: 0. Requested: 2.",
+        },
+      ],
+      lines: [
+        {
+          medicineId: readyMedicine,
+          packRatePaisa: 100000,
+          discount: 5000,
+          bonus: 0,
+          total: 95000,
+        },
+      ],
+    });
+    await saveInvoice({
+      invoice: mixedInvoice,
+      version: noListQuote.version,
+      requestId: randomUUID(),
+      payment: "CASH",
+    }).expect(400);
   });
 });

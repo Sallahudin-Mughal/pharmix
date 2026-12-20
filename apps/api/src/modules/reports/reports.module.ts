@@ -69,7 +69,7 @@ class ReportsController {
           isActive: true,
           userAccess: managers.includes(role) ? undefined : { some: { userId } },
         },
-        select: { id: true },
+        select: { tenant: { select: { businessType: true } } },
       });
       if (!allowed) throw new ForbiddenException("Branch unavailable");
       const run = (statement: Prisma.Sql) => tx.$queryRaw<Row[]>(statement);
@@ -88,13 +88,17 @@ SELECT id,full_name AS name FROM users WHERE tenant_id=${tenantId}::uuid AND id 
 ) ORDER BY full_name,id`);
       const result = (rows: Row[]) => toJsonSafe({ rows, users });
       const date = sql`${now}::date`;
+      const boxFactor = sql`CASE WHEN lower(trim(m.unit)) IN ('box','boxes') THEN 1 ELSE (
+        SELECT min(mu.factor) FROM medicine_units mu WHERE mu.tenant_id=m.tenant_id
+        AND mu.medicine_id=m.id AND lower(trim(mu.name)) IN ('box','boxes')
+      ) END`;
       const lots = sql`WITH lots AS (SELECT * FROM stock_batches WHERE ${scope} AND quantity>0)`;
       const low = sql`${lots}, verified AS (
  SELECT b.medicine_id,b.quantity FROM lots b LEFT JOIN stock_movements sm ON sm.batch_id=b.id AND sm.tenant_id=b.tenant_id
  WHERE b.expiry>${date} GROUP BY b.id,b.medicine_id,b.quantity
  HAVING sum(CASE WHEN sm.to_branch_id=${branchId}::uuid THEN sm.quantity WHEN sm.from_branch_id=${branchId}::uuid THEN -sm.quantity ELSE 0 END)=b.quantity
 )
-SELECT concat_ws(' ',m.brand,m.strength,m.form) AS medicine,m.unit,coalesce(sum(v.quantity),0)::bigint AS available,coalesce(r.level,0) AS threshold
+SELECT concat_ws(' ',m.brand,m.strength,m.form) AS medicine,m.unit,${boxFactor} AS "boxFactor",coalesce(sum(v.quantity),0)::bigint AS available,coalesce(r.level,0) AS threshold
 FROM medicines m LEFT JOIN verified v ON v.medicine_id=m.id
 LEFT JOIN reorder_levels r ON r.medicine_id=m.id AND r.branch_id=${branchId}::uuid AND r.tenant_id=m.tenant_id
 WHERE m.tenant_id=${tenantId}::uuid GROUP BY m.id,r.level HAVING coalesce(sum(v.quantity),0)<=coalesce(r.level,0)`;
@@ -103,13 +107,13 @@ WHERE m.tenant_id=${tenantId}::uuid GROUP BY m.id,r.level HAVING coalesce(sum(v.
         const last =
           kind === "dead"
             ? sql`AND b.created_at<(${date}-${days}::int)::timestamp AT TIME ZONE 'Asia/Karachi'
- AND NOT EXISTS(SELECT 1 FROM sale_items i WHERE i.tenant_id=b.tenant_id AND i.batch_id=b.id AND i.created_at>=(${date}-${days}::int)::timestamp AT TIME ZONE 'Asia/Karachi')`
+ AND NOT EXISTS(SELECT 1 FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.tenant_id=b.tenant_id AND i.batch_id=b.id AND s.status <> 'VOID' AND i.created_at>=(${date}-${days}::int)::timestamp AT TIME ZONE 'Asia/Karachi')`
             : Prisma.empty;
         const expiry = kind === "expiry" ? sql`AND b.expiry<=${date}+${days}::int` : Prisma.empty;
         return result(
           await run(sql`${lots}
 SELECT concat_ws(' ',m.brand,m.strength,m.form) AS medicine,b.batch_no AS batch,b.expiry::text AS expiry,b.expiry-${date} AS days,
- b.quantity AS units,m.unit,b.pack_size AS "packSize",b.pack_cost_paisa AS "packCostPaisa",
+ b.quantity AS units,m.unit,${boxFactor} AS "boxFactor",b.pack_size AS "packSize",b.pack_cost_paisa AS "packCostPaisa",
  round(b.quantity::numeric*b.pack_cost_paisa/b.pack_size)::bigint AS "valuePaisa"
 FROM lots b JOIN medicines m ON m.id=b.medicine_id WHERE true ${last} ${expiry}
 ORDER BY b.expiry,medicine,b.id`),
@@ -119,7 +123,7 @@ ORDER BY b.expiry,medicine,b.id`),
         return result(
           await run(sql`
 WITH docs AS (
- SELECT id,created_at,number,supplier_id,total_paisa AS received,0::bigint AS returned,'PURCHASE_RECEIVE' AS action FROM grns WHERE ${scope} AND ${period}
+ SELECT id,created_at,number,supplier_id,total_paisa AS received,0::bigint AS returned,'PURCHASE_RECEIVE' AS action FROM grns WHERE ${scope} AND ${period} AND status <> 'VOID'
  UNION ALL SELECT r.id,r.created_at,g.number,g.supplier_id,0,r.amount_paisa,'PURCHASE_RETURN'
  FROM (SELECT * FROM purchase_returns WHERE ${scope} AND ${period}) r JOIN grns g ON g.id=r.grn_id
 )
@@ -132,7 +136,7 @@ ORDER BY d.created_at DESC,d.id`),
 
       // Returns are dated on posting. Reverse the original line amounts without
       // treating the invoice's whole-rupee rounding adjustment as trading profit.
-      const docs = sql`WITH sold AS (SELECT * FROM sales WHERE ${scope} AND ${period} ${cashier}),
+      const docs = sql`WITH sold AS (SELECT * FROM sales WHERE ${scope} AND ${period} ${cashier} AND status <> 'VOID'),
 credits AS (SELECT * FROM sale_returns WHERE ${scope} AND ${period} ${cashier})`;
       const summary = sql`${docs},
 reversed AS (
@@ -162,8 +166,8 @@ FROM entries e LEFT JOIN users u ON u.id=e.cashier_id ORDER BY e.created_at DESC
       if (kind === "returns")
         return result(
           await run(sql`${docs}
-SELECT to_char(r.created_at AT TIME ZONE 'Asia/Karachi','YYYY-MM-DD') AS date,r.number AS note,s.number AS invoice,i.label AS medicine,r.quantity AS units,r.amount_paisa AS "returnedPaisa",r.refund_paisa AS "refundPaisa",r.method
-FROM credits r JOIN sales s ON s.id=r.sale_id JOIN sale_items i ON i.id=r.sale_item_id ORDER BY r.created_at DESC,r.id`),
+SELECT to_char(r.created_at AT TIME ZONE 'Asia/Karachi','YYYY-MM-DD') AS date,r.number AS note,s.number AS invoice,i.label AS medicine,r.quantity AS units,${boxFactor} AS "boxFactor",r.amount_paisa AS "returnedPaisa",r.refund_paisa AS "refundPaisa",r.method
+FROM credits r JOIN sales s ON s.id=r.sale_id JOIN sale_items i ON i.id=r.sale_item_id JOIN medicines m ON m.id=i.medicine_id ORDER BY r.created_at DESC,r.id`),
         );
       if (!overview) return result(await run(summary));
       const trend = await run(summary);
@@ -178,7 +182,14 @@ FROM ledger_entries WHERE ${scope}`);
       const top = await run(sql`${docs}, lines AS (
 SELECT i.medicine_id,i.label,i.quantity FROM sold s JOIN sale_items i ON i.sale_id=s.id WHERE s.created_at>=${morning}
 UNION ALL SELECT i.medicine_id,i.label,-r.quantity FROM credits r JOIN sale_items i ON i.id=r.sale_item_id WHERE r.created_at>=${morning})
-SELECT max(label) AS medicine,sum(quantity)::bigint AS units FROM lines GROUP BY medicine_id HAVING sum(quantity)>0 ORDER BY units DESC,medicine LIMIT 5`);
+SELECT max(l.label) AS medicine,sum(l.quantity)::bigint AS units,${boxFactor} AS "boxFactor"
+FROM lines l JOIN medicines m ON m.id=l.medicine_id
+GROUP BY m.id HAVING sum(l.quantity)>0
+ORDER BY ${
+        allowed.tenant.businessType === "WHOLESALE"
+          ? sql`sum(l.quantity)::numeric/NULLIF(${boxFactor},0) DESC NULLS LAST`
+          : sql`units DESC`
+      }, medicine LIMIT 5`);
       const payments = await run(sql`${docs}, tender AS (
 SELECT p.method,p.amount_paisa AS amount FROM sold s JOIN sale_payments p ON p.sale_id=s.id WHERE s.created_at>=${morning}
 UNION ALL SELECT method,-refund_paisa FROM credits WHERE created_at>=${morning}
