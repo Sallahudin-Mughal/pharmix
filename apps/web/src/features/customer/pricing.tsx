@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { formatPKR, wholesaleBoxFactor } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
+import { PencilIcon } from "@/components/ui/icons";
 import { Field, RequiredMark } from "@/components/ui/field";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { SearchField, useLocalSearch } from "@/components/ui/search-field";
@@ -284,9 +285,12 @@ function Workspace({ url, wholesale }: { url: string; wholesale: boolean }) {
                 <Button
                   size="sm"
                   variant="mist"
+                  className="size-11 p-0"
+                  aria-label={`Edit terms for ${c.name}`}
+                  title="Edit terms"
                   onClick={() => show("assign", c.priceListId ?? "", c.id)}
                 >
-                  Edit terms
+                  <PencilIcon />
                 </Button>
               ),
             }))

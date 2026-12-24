@@ -209,7 +209,7 @@ export function Lines({
                   className="bg-danger-500 text-white hover:bg-danger-500 hover:brightness-90 active:brightness-75"
                   onClick={() => setIds(ids.filter((v) => v !== id))}
                 >
-                  <TrashIcon className="size-4" />
+                  <TrashIcon />
                 </Button>
               )}
             </div>

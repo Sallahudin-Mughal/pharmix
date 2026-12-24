@@ -98,7 +98,7 @@ type BranchOption = { id: string; code: string; name: string };
 type RoleOption = { label: string; value: UserRole };
 
 const iconButtonClass =
-  "inline-flex size-9 shrink-0 items-center justify-center rounded-md transition [-webkit-tap-highlight-color:transparent] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt-500";
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-md transition [-webkit-tap-highlight-color:transparent] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt-500";
 
 export function Members() {
   const { user, can, branches } = useSession();
@@ -235,7 +235,7 @@ export function Members() {
               className={`${iconButtonClass} bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-100`}
               onClick={() => setDialog({ kind: "edit", member })}
             >
-              <PencilIcon width={16} height={16} />
+              <PencilIcon />
             </button>
             {member.role !== "OWNER" && (
               <button
@@ -245,7 +245,7 @@ export function Members() {
                 className={`${iconButtonClass} bg-red-50 text-red-700 hover:bg-red-100`}
                 onClick={() => setDialog({ kind: "delete", member })}
               >
-                <TrashIcon width={16} height={16} />
+                <TrashIcon />
               </button>
             )}
           </HStack>
@@ -703,7 +703,7 @@ function DeleteMember({
           <ActionButton
             variant="ghost"
             className="bg-red-600 text-white hover:bg-red-700"
-            leadingIcon={<TrashIcon width={16} height={16} />}
+            leadingIcon={<TrashIcon />}
             disabled={busy}
             onClick={() => void remove()}
           >

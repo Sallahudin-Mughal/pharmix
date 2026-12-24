@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { fromPaisa, formatPKR } from "@pharmix/shared";
 import { request, messageOf } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { EyeIcon, PrinterIcon } from "@/components/ui/icons";
 import { DialogClose } from "@/components/ui/dialog-close";
 import { useSession } from "./session";
 
@@ -164,7 +165,11 @@ small{display:block;font-size:.9em}footer{margin-top:14px}section:last-of-type{b
           body,
         )}
       <div className="flex justify-end">
-        <Button disabled={!body} onClick={() => frame.current?.contentWindow?.print()}>
+        <Button
+          leadingIcon={<PrinterIcon />}
+          disabled={!body}
+          onClick={() => frame.current?.contentWindow?.print()}
+        >
           Print {size}
         </Button>
       </div>
@@ -523,7 +528,7 @@ function ReceiptActions({
                 })
               }
             >
-              View {i + 1}
+              <EyeIcon /> View {i + 1}
             </Button>
           ))}
           {preview && (

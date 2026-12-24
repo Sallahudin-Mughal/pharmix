@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { SearchField, useLocalSearch } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
+import { EyeIcon } from "@/components/ui/icons";
 import { Field } from "@/components/ui/field";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -458,8 +459,15 @@ function Stock({ branch, name }: { branch: string; name: string }) {
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <Button variant="ghost" size="sm" onClick={() => showHistory(m, b)}>
-                              History
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="size-11 p-0"
+                              aria-label={`View stock history for ${b.batchNo}`}
+                              title="View stock history"
+                              onClick={() => showHistory(m, b)}
+                            >
+                              <EyeIcon />
                             </Button>
                             {adjust && (
                               <Button
@@ -537,6 +545,7 @@ function Stock({ branch, name }: { branch: string; name: string }) {
           {all.some((b) => b.quantity !== b.ledger || b.quantity < 0) && (
             <Button
               variant="mist"
+              leadingIcon={<EyeIcon />}
               onClick={() => {
                 setFilter("issues");
                 setTab("Stock");

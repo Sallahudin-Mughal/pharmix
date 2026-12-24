@@ -6,7 +6,7 @@ import { BrandLink } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Field, RequiredMark } from "@/components/ui/field";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
-import { PlusIcon } from "@/components/ui/icons";
+import { EyeIcon as ViewIcon, PencilIcon, PlusIcon } from "@/components/ui/icons";
 import { ApiError, messageOf, request, type BusinessType } from "@/lib/api";
 import { success } from "@/lib/notifications";
 import { Panel } from "@/features/customer/panel";
@@ -602,6 +602,7 @@ export default function PlatformPage() {
                                   fail("");
                                   setEditingBusiness(row);
                                 }}
+                                leadingIcon={<PencilIcon />}
                               >
                                 Business type
                               </Button>
@@ -612,6 +613,7 @@ export default function PlatformPage() {
                                     variant="mist"
                                     size="sm"
                                     className="capitalize"
+                                    leadingIcon={action === "support" ? <ViewIcon /> : undefined}
                                     disabled={busy}
                                     onClick={() => {
                                       view(undefined);

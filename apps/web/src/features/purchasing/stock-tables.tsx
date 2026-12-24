@@ -3,6 +3,7 @@ import { formatPKR, formatWholesaleBoxes, wholesaleBoxFactor } from "@pharmix/sh
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, RequiredMark } from "@/components/ui/field";
+import { EyeIcon, PencilIcon, TrashIcon } from "@/components/ui/icons";
 import { day, due, type Batch, type Order, type Receipt } from "./types";
 
 const numberCell = "whitespace-nowrap text-right tabular-nums";
@@ -173,6 +174,7 @@ export function GoodsReceiptsTable({
                     <Button
                       size="sm"
                       variant={expanded ? "ghost" : "mist"}
+                      leadingIcon={expanded ? undefined : <EyeIcon />}
                       aria-expanded={expanded}
                       aria-controls={rowId}
                       aria-label={`${expanded ? "Hide" : "View"} stock batches for ${receipt.number}`}
@@ -194,10 +196,12 @@ export function GoodsReceiptsTable({
                             <Button
                               size="sm"
                               variant="mist"
-                              className="border-danger-500 text-danger-500"
+                              className="size-11 border-danger-500 p-0 text-danger-500 hover:bg-danger-50"
+                              aria-label={`Remove receipt ${receipt.number}`}
+                              title="Remove receipt"
                               onClick={() => onVoid(receipt)}
                             >
-                              Remove receipt
+                              <TrashIcon />
                             </Button>
                           )}
                         </div>
@@ -293,19 +297,22 @@ function ReceiptStockTable({
                   <Button
                     size="sm"
                     variant="mist"
+                    className="size-11 p-0"
+                    title="Edit stock batch"
                     onClick={() => onEdit(batch)}
                     aria-label={`Edit stock batch ${batch.batchNo}`}
                   >
-                    Edit
+                    <PencilIcon />
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="text-danger-500"
+                    className="size-11 p-0 text-danger-500 hover:bg-danger-50"
+                    title="Remove stock batch"
                     onClick={() => onRemove(batch)}
                     aria-label={`Remove stock batch ${batch.batchNo}`}
                   >
-                    Remove
+                    <TrashIcon />
                   </Button>
                 </div>
               )}

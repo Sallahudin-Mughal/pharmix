@@ -75,7 +75,7 @@ export function Branches() {
                       aria-label={`View ${branch.name}`}
                       onClick={() => setAction({ kind: "view", branch })}
                     >
-                      <EyeIcon className="size-5" />
+                      <EyeIcon />
                     </Button>
                     {manage && (
                       <>
@@ -87,7 +87,7 @@ export function Branches() {
                           aria-label={`Edit ${branch.name}`}
                           onClick={() => setAction({ kind: "edit", branch })}
                         >
-                          <PencilIcon className="size-5" />
+                          <PencilIcon />
                         </Button>
                         {branch.isActive && (
                           <Button
@@ -98,7 +98,7 @@ export function Branches() {
                             aria-label={`Delete ${branch.name}`}
                             onClick={() => setAction({ kind: "delete", branch })}
                           >
-                            <TrashIcon className="size-5" />
+                            <TrashIcon />
                           </Button>
                         )}
                       </>
@@ -220,6 +220,7 @@ function BranchDialog({
           <Button
             className="bg-none bg-danger-500"
             disabled={busy}
+            leadingIcon={<TrashIcon />}
             onClick={() => void save(() => branchApi.remove(action.branch.id))}
           >
             {busy ? "Deleting…" : "Delete branch"}

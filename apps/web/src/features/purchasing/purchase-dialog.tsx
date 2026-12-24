@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { TrashIcon } from "@/components/ui/icons";
 import { DialogClose } from "@/components/ui/dialog-close";
 
 export function PurchaseDialog({
@@ -75,6 +76,7 @@ export function PurchaseDialog({
             <Button
               type="submit"
               disabled={busy}
+              leadingIcon={destructive ? <TrashIcon /> : undefined}
               className={destructive ? "bg-none bg-danger-500 shadow-none" : undefined}
             >
               {busy ? "Saving…" : submitLabel}

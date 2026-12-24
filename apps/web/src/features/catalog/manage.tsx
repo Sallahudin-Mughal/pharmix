@@ -21,7 +21,6 @@ type Props = {
 export function Manage({ refs, save, group }: Pick<Props, "refs" | "save"> & { group: Group }) {
   const [edit, setEdit] = useState<Reference>();
   const path = "references/" + group;
-  const iconActions = group !== "taxCategory";
   return (
     <section className="surface space-y-5 p-5">
       <form
@@ -59,17 +58,17 @@ export function Manage({ refs, save, group }: Pick<Props, "refs" | "save"> & { g
             <Button
               size="sm"
               variant="mist"
-              className={iconActions ? "size-11 p-0" : undefined}
+              className="size-12 p-0"
               aria-label={`Rename ${row.name}`}
               title="Rename"
               onClick={() => setEdit(row)}
             >
-              {iconActions ? <PencilIcon className="size-5" /> : "Rename"}
+              <PencilIcon />
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              className={iconActions ? "size-11 p-0 text-danger-500 hover:bg-danger-50" : undefined}
+              className="size-12 p-0 text-danger-500 hover:bg-danger-50"
               aria-label={`Delete ${row.name}`}
               title="Delete"
               onClick={() => {
@@ -80,7 +79,7 @@ export function Manage({ refs, save, group }: Pick<Props, "refs" | "save"> & { g
                   });
               }}
             >
-              {iconActions ? <TrashIcon className="size-5" /> : "Delete"}
+              <TrashIcon />
             </Button>
           </li>
         ))}
@@ -190,12 +189,22 @@ export function Taxes({ refs, save }: Props) {
               {row.validTo?.slice(0, 10) ?? "open"}
             </p>
           </div>
-          <Button size="sm" variant="mist" onClick={() => setEdit(row)}>
-            Edit
+          <Button
+            size="sm"
+            variant="mist"
+            className="size-12 p-0"
+            title="Edit tax rule"
+            aria-label="Edit tax rule"
+            onClick={() => setEdit(row)}
+          >
+            <PencilIcon />
           </Button>
           <Button
             size="sm"
             variant="ghost"
+            className="size-12 p-0 text-danger-500 hover:bg-danger-50"
+            title="Delete tax rule"
+            aria-label="Delete tax rule"
             onClick={() => {
               if (confirm("Delete this tax rule?"))
                 save(async () => {
@@ -204,7 +213,7 @@ export function Taxes({ refs, save }: Props) {
                 });
             }}
           >
-            Delete
+            <TrashIcon />
           </Button>
         </div>
       ))}

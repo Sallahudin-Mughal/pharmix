@@ -383,7 +383,11 @@ function Workspace({ branchId }: { branchId: string }) {
           <p role="status" className="font-semibold">
             Invoice {saved.number} saved · {money(saved.totalPaisa)}
           </p>
-          <Button variant="mist" onClick={() => setInvoiceAction({ sale: saved, action: "print" })}>
+          <Button
+            variant="mist"
+            leadingIcon={<PrinterIcon />}
+            onClick={() => setInvoiceAction({ sale: saved, action: "print" })}
+          >
             Print invoice
           </Button>
         </section>
@@ -709,10 +713,10 @@ function Workspace({ branchId }: { branchId: string }) {
                               variant="ghost"
                               aria-label={"Remove " + medicineName(medicine)}
                               title="Remove medicine"
-                              className="px-2 text-danger-500"
+                              className="size-11 p-0 text-danger-500 hover:bg-danger-50"
                               onClick={() => update(items.filter((_, i) => i !== index))}
                             >
-                              <TrashIcon aria-hidden="true" className="size-4" />
+                              <TrashIcon />
                             </Button>
                           </td>
                         </tr>
@@ -1043,7 +1047,12 @@ function SavedInvoice({
             <Button disabled={busy} variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button disabled={busy} className="bg-none bg-danger-500" onClick={() => void change()}>
+            <Button
+              disabled={busy}
+              className="bg-none bg-danger-500"
+              leadingIcon={<TrashIcon />}
+              onClick={() => void change()}
+            >
               {busy ? "Deleting…" : "Delete invoice"}
             </Button>
           </section>

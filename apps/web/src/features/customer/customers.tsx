@@ -563,24 +563,24 @@ function Directory({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="w-9 px-0"
+                      className="size-11 p-0"
                       aria-label={"View " + row.name}
                       title="View ledger"
                       onClick={() => onOpen(row.id)}
                     >
-                      <EyeIcon className="size-[18px] shrink-0" />
+                      <EyeIcon />
                     </Button>
                     {manage && (
                       <>
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="w-9 px-0"
+                          className="size-11 p-0"
                           aria-label={"Edit " + row.name}
                           title="Edit customer"
                           onClick={() => onEdit(row)}
                         >
-                          <PencilIcon className="size-[18px] shrink-0" />
+                          <PencilIcon />
                         </Button>
                         <Button
                           size="sm"
@@ -910,7 +910,12 @@ function CustomerDetailPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
               {manage && (
-                <Button variant="mist" size="sm" onClick={() => onEdit(detail.customer)}>
+                <Button
+                  variant="mist"
+                  size="sm"
+                  leadingIcon={<PencilIcon />}
+                  onClick={() => onEdit(detail.customer)}
+                >
                   Edit customer
                 </Button>
               )}

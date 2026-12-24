@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { formatPKR } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
+import { EyeIcon, PrinterIcon } from "@/components/ui/icons";
 import { Alert } from "@/components/ui/alert";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { request, messageOf } from "@/lib/api";
@@ -40,7 +41,7 @@ const messages = {
   removeBatch: "Batch removed and supplier balance updated",
   voidReceipt: "Receipt removed and stock reversed",
 };
-const tabs = ["Suppliers", "Orders", "Returns", "Payments"] as const;
+const tabs = ["New Purchase", "Suppliers", "Returns", "Payments"] as const;
 type Tab = (typeof tabs)[number] | "Ledger" | "Goods receipts";
 export function Purchasing({
   initialTab = "Suppliers",
@@ -234,7 +235,12 @@ function Workspace({
             <strong>Cheque reminders</strong> · {dueCheques} due today · {overdueCheques} overdue
           </p>
           {!onlyTab && tab !== "Payments" && (
-            <Button variant="mist" size="sm" onClick={() => open("Payments")}>
+            <Button
+              variant="mist"
+              size="sm"
+              leadingIcon={<EyeIcon />}
+              onClick={() => open("Payments")}
+            >
               View cheques
             </Button>
           )}
@@ -320,7 +326,7 @@ function Workspace({
                 }}
               />
             )}
-            {supplier && (receive || tab === "Orders") && (
+            {supplier && (receive || tab === "New Purchase") && (
               <>
                 <Button
                   onClick={() => {
@@ -332,7 +338,7 @@ function Workspace({
                 </Button>
                 {receive && (
                   <p className="text-small">
-                    To receive an approved purchase order, select Receive in Orders.
+                    To receive an approved purchase order, select Receive in New Purchase.
                   </p>
                 )}
                 {file && (
@@ -388,7 +394,11 @@ function Workspace({
                         <Button onClick={() => save("approve", { orderId: po.id })}>Approve</Button>
                       ) : (
                         <div className="flex flex-wrap gap-2">
-                          <Button variant="mist" onClick={() => pdf(po)}>
+                          <Button
+                            variant="mist"
+                            leadingIcon={<PrinterIcon />}
+                            onClick={() => pdf(po)}
+                          >
                             Prepare PDF
                           </Button>
                           {po.status === "APPROVED" && (

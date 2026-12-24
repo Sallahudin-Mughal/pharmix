@@ -512,7 +512,7 @@ function MedicineTable({
   const chosen = rows.filter((r) => selected.has(r.id));
   const all = rows.length > 0 && chosen.length === rows.length;
   const control =
-    "inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-ivory-100 text-charcoal-700 enabled:hover:bg-cobalt-50 disabled:opacity-40";
+    "inline-flex shrink-0 items-center justify-center rounded-md bg-ivory-100 text-charcoal-700 enabled:hover:bg-cobalt-50 disabled:opacity-40";
   function download() {
     const cells = [
       "Brand",
@@ -700,37 +700,33 @@ function MedicineTable({
                       <div className="flex justify-center gap-1.5">
                         <button
                           type="button"
-                          className={control}
+                          className={control + " size-11"}
                           title="View medicine"
                           aria-label={`View ${r.brand} ${r.strength}`}
                           onClick={() => view(r)}
                         >
-                          <EyeIcon className="size-4" />
+                          <EyeIcon />
                         </button>
                         {edit && (
                           <button
                             type="button"
-                            className={control}
+                            className={control + " size-11"}
                             title={action}
                             aria-label={action}
                             onClick={() => edit(r)}
                           >
-                            {shared ? (
-                              <PlusIcon className="size-4" />
-                            ) : (
-                              <PencilIcon className="size-4" />
-                            )}
+                            {shared ? <PlusIcon className="size-4" /> : <PencilIcon />}
                           </button>
                         )}
                         {remove && (
                           <button
                             type="button"
-                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-danger-50 text-danger-500 enabled:hover:brightness-95 disabled:opacity-40"
+                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md bg-danger-50 text-danger-500 enabled:hover:brightness-95 disabled:opacity-40"
                             title="Delete medicine"
                             aria-label={`Delete ${r.brand} ${r.strength}`}
                             onClick={() => void remove(r)}
                           >
-                            <TrashIcon className="size-4" />
+                            <TrashIcon />
                           </button>
                         )}
                       </div>
@@ -789,7 +785,7 @@ function MedicineTable({
             className="ml-auto flex flex-wrap items-center justify-end gap-1"
           >
             <button
-              className={control}
+              className={control + " size-8"}
               aria-label="Previous page"
               disabled={current === 1}
               onClick={() => navigate(offset - limit, limit)}
@@ -816,7 +812,7 @@ function MedicineTable({
               </span>
             ))}
             <button
-              className={control}
+              className={control + " size-8"}
               aria-label="Next page"
               disabled={current >= count}
               onClick={() => navigate(offset + limit, limit)}

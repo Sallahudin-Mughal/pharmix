@@ -228,7 +228,7 @@ export function Editor({
                           setStatus("");
                         }}
                       >
-                        <TrashIcon className="size-4" />
+                        <TrashIcon />
                       </Button>
                     </div>
                   )}
@@ -436,8 +436,14 @@ function MedicineFields({
                 )
               }
             />
-            <Button variant="ghost" onClick={() => setUnits(units.filter((_, i) => i !== index))}>
-              Remove
+            <Button
+              variant="ghost"
+              className="size-11 p-0 text-danger-500 hover:bg-danger-50"
+              aria-label={`Remove ${unit.name || "pack"} conversion`}
+              title="Remove pack conversion"
+              onClick={() => setUnits(units.filter((_, i) => i !== index))}
+            >
+              <TrashIcon />
             </Button>
           </div>
         ))}

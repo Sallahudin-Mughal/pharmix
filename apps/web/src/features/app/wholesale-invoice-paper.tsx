@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fromPaisa, type WholesaleInvoiceDocument } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
+import { PrinterIcon } from "@/components/ui/icons";
 import { selectStyle } from "../catalog/data";
 
 type PaperSize = "A4" | "thermal";
@@ -170,7 +171,11 @@ export function WholesaleInvoicePaper({
             </select>
           </label>
           {invoice.number && (
-            <Button disabled={!body} onClick={() => frame.current?.contentWindow?.print()}>
+            <Button
+              leadingIcon={<PrinterIcon />}
+              disabled={!body}
+              onClick={() => frame.current?.contentWindow?.print()}
+            >
               Print / Save PDF
             </Button>
           )}

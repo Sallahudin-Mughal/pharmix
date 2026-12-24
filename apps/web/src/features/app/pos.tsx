@@ -7,7 +7,14 @@ import { formatPKR, fromPaisa, toPaisa } from "@pharmix/shared";
 import { request, messageOf } from "@/lib/api";
 import { success } from "@/lib/notifications";
 import Link from "next/link";
-import { LedgerIcon, PlusIcon, SearchIcon, UserIcon } from "@/components/ui/icons";
+import {
+  LedgerIcon,
+  PlusIcon,
+  PrinterIcon,
+  SearchIcon,
+  TrashIcon,
+  UserIcon,
+} from "@/components/ui/icons";
 import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
@@ -443,9 +450,14 @@ function Register({ branch, url }: { branch: string; url: string }) {
       {invoice && (
         <Alert tone="success">
           Invoice {invoice.number} · FY {invoice.fiscalYear} · {money(invoice.totalPaisa)}
-          <button className="ml-3 font-bold underline" onClick={() => openReceipt(invoice.id)}>
+          <Button
+            variant="ghost"
+            className="ml-3"
+            leadingIcon={<PrinterIcon />}
+            onClick={() => openReceipt(invoice.id)}
+          >
             Print receipt
-          </button>
+          </Button>
         </Alert>
       )}
       {error && !paying && <Alert tone="danger">{error}</Alert>}
@@ -721,13 +733,15 @@ function Register({ branch, url }: { branch: string; url: string }) {
                     </span>
                     <button
                       aria-label={"Remove " + p.brand}
-                      className="rounded-xs text-lg text-charcoal-600 hover:bg-danger-50 hover:text-danger-500"
+                      title="Remove medicine"
+                      type="button"
+                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-danger-500 hover:bg-danger-50"
                       onClick={() => {
                         expand(-1);
                         update({ ...cart, items: cart.items.filter((_, i) => i !== index) });
                       }}
                     >
-                      ×
+                      <TrashIcon />
                     </button>
                   </div>
                   {p.controlled && <Badge tone="danger">Controlled</Badge>}{" "}

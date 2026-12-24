@@ -92,10 +92,10 @@ export function Suppliers({
                         key={label}
                         type="button"
                         aria-label={label + " · " + s.name}
-                        className="group relative grid size-9 place-items-center rounded-md text-cobalt-700 hover:bg-mist-100 focus-visible:ring-2 focus-visible:ring-cobalt-500 last:text-danger-500"
+                        className="group relative grid size-11 place-items-center rounded-md text-cobalt-700 hover:bg-mist-100 focus-visible:ring-2 focus-visible:ring-cobalt-500 last:text-danger-500"
                         onClick={run}
                       >
-                        <Icon className="size-[18px]" />
+                        <Icon className="size-7 shrink-0" />
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute bottom-full right-0 z-10 hidden rounded-md bg-charcoal-900 px-2 py-1 text-xs text-white group-hover:block group-focus-visible:block"
