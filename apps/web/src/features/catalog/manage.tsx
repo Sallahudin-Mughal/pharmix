@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, RequiredMark } from "@/components/ui/field";
+import { PencilIcon, TrashIcon } from "@/components/ui/icons";
 import {
   catalog,
   groups,
-  groupKeys,
   labelStyle,
   selectStyle,
   type References,
@@ -13,32 +13,19 @@ import {
   type Group,
 } from "./data";
 
-type Props = { refs: References; save: (action: () => Promise<unknown>) => void; tax: boolean };
-export function Manage({ refs, save, tax }: Props) {
-  const [key, setKey] = useState<Group>("manufacturer");
+type Props = {
+  refs: References;
+  save: (action: () => Promise<unknown>) => void;
+  tax: boolean;
+};
+export function Manage({ refs, save, group }: Pick<Props, "refs" | "save"> & { group: Group }) {
   const [edit, setEdit] = useState<Reference>();
-  const path = "references/" + key;
+  const path = "references/" + group;
+  const iconActions = group !== "taxCategory";
   return (
     <section className="surface space-y-5 p-5">
-      <div className="flex flex-wrap gap-2">
-        {groupKeys
-          .filter((k) => tax || k !== "taxCategory")
-          .map((k) => (
-            <Button
-              size="sm"
-              variant={key === k ? "secondary" : "mist"}
-              key={k}
-              onClick={() => {
-                setEdit(undefined);
-                setKey(k);
-              }}
-            >
-              {groups[k]}
-            </Button>
-          ))}
-      </div>
       <form
-        key={edit?.id ?? key}
+        key={edit?.id ?? group}
         className="flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
@@ -53,7 +40,7 @@ export function Manage({ refs, save, tax }: Props) {
       >
         <Field
           name="name"
-          label={groups[key] + " name"}
+          label={groups[group] + " name"}
           defaultValue={edit?.name}
           required
           maxLength={120}
@@ -66,15 +53,25 @@ export function Manage({ refs, save, tax }: Props) {
         )}
       </form>
       <ul className="divide-y divide-line-soft">
-        {refs[key].map((row) => (
+        {refs[group].map((row) => (
           <li className="flex flex-wrap items-center gap-2 py-2" key={row.id}>
             <span className="mr-auto break-all">{row.name}</span>
-            <Button size="sm" variant="mist" onClick={() => setEdit(row)}>
-              Rename
+            <Button
+              size="sm"
+              variant="mist"
+              className={iconActions ? "size-11 p-0" : undefined}
+              aria-label={`Rename ${row.name}`}
+              title="Rename"
+              onClick={() => setEdit(row)}
+            >
+              {iconActions ? <PencilIcon className="size-5" /> : "Rename"}
             </Button>
             <Button
               size="sm"
               variant="ghost"
+              className={iconActions ? "size-11 p-0 text-danger-500 hover:bg-danger-50" : undefined}
+              aria-label={`Delete ${row.name}`}
+              title="Delete"
               onClick={() => {
                 if (confirm("Delete " + row.name + "?"))
                   save(async () => {
@@ -83,7 +80,7 @@ export function Manage({ refs, save, tax }: Props) {
                   });
               }}
             >
-              Delete
+              {iconActions ? <TrashIcon className="size-5" /> : "Delete"}
             </Button>
           </li>
         ))}

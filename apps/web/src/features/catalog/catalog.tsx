@@ -24,6 +24,8 @@ import { Manage, Taxes } from "./manage";
 const tabs = {
   local: "My medicines",
   global: "Shared catalog",
+  manufacturers: "Manufacturers",
+  categories: "Categories",
   lists: "Lists",
   tax: "Tax rules",
 };
@@ -212,7 +214,12 @@ export function Catalog() {
         className="catalog-tabs flex flex-wrap gap-1 border-b border-line-soft pb-3"
       >
         {(Object.keys(tabs) as Tab[])
-          .filter((key) => key === "local" || key === "global" || (key === "tax" ? tax : manage))
+          .filter((key) => {
+            if (key === "local" || key === "global") return true;
+            if (key === "tax") return tax;
+            if (key === "lists") return manage && tax;
+            return manage;
+          })
           .map((key) => (
             <Button
               key={key}
@@ -231,8 +238,19 @@ export function Catalog() {
 
       {!refs ? (
         !error && <LoadingSkeleton label="Loading catalog" columns={6} />
-      ) : tab === "lists" ? (
-        <Manage refs={refs} save={save} tax={tax} />
+      ) : tab === "lists" || tab === "manufacturers" || tab === "categories" ? (
+        <Manage
+          key={tab}
+          refs={refs}
+          save={save}
+          group={
+            tab === "manufacturers"
+              ? "manufacturer"
+              : tab === "categories"
+                ? "category"
+                : "taxCategory"
+          }
+        />
       ) : tab === "tax" ? (
         <Taxes refs={refs} save={save} tax={tax} />
       ) : (
