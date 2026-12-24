@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, RequiredMark } from "@/components/ui/field";
 import { LoadingSkeleton } from "@/components/ui/skeleton";
 import { PlusIcon } from "@/components/ui/icons";
-import { ApiError, messageOf, request } from "@/lib/api";
+import { ApiError, messageOf, request, type BusinessType } from "@/lib/api";
 import { success } from "@/lib/notifications";
 import { Panel } from "@/features/customer/panel";
 
@@ -15,7 +15,7 @@ type Pharmacy = {
   id: string;
   name: string;
   slug: string;
-  businessType: string;
+  businessType: BusinessType;
   createdAt: string;
   suspended: boolean;
   _count: { branches: number; users: number; saleRows: number };
@@ -33,6 +33,11 @@ type Support = {
   audit: { action: string; createdAt: string; after: { operator: string; reason: string } }[];
 };
 type Selection = { action: "support" | "suspend" | "activate"; row: Pharmacy };
+const businessLabels: Record<BusinessType, string> = {
+  RETAIL: "Retail pharmacy",
+  WHOLESALE: "Wholesale distribution",
+  BOTH: "Retail + wholesale",
+};
 const field = "mt-2 w-full rounded-md border border-line-soft bg-white px-4 py-3";
 function call<T>(token: string, body: object) {
   return request<T>("/platform", {
@@ -79,6 +84,7 @@ export default function PlatformPage() {
   const [token, session] = useState("");
   const [directory, show] = useState<Directory>();
   const [selection, select] = useState<Selection>();
+  const [editingBusiness, setEditingBusiness] = useState<Pharmacy>();
   const [support, view] = useState<Support>();
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
@@ -101,6 +107,7 @@ export default function PlatformPage() {
     session("");
     show(undefined);
     select(undefined);
+    setEditingBusiness(undefined);
     view(undefined);
     query("");
     setPendingSearch(undefined);
@@ -356,6 +363,80 @@ export default function PlatformPage() {
                 </form>
               </Panel>
             )}
+            {editingBusiness && (
+              <Panel
+                title={`Business type · ${editingBusiness.name}`}
+                busy={busy}
+                close={() => {
+                  fail("");
+                  setEditingBusiness(undefined);
+                }}
+              >
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const form = new FormData(event.currentTarget);
+                    void run(async () => {
+                      const result = await call<{ businessType: BusinessType }>(token, {
+                        action: "business_type",
+                        tenantId: editingBusiness.id,
+                        businessType: form.get("businessType"),
+                        reason: form.get("reason"),
+                      });
+                      show(
+                        (current) =>
+                          current && {
+                            ...current,
+                            rows: current.rows.map((row) =>
+                              row.id === editingBusiness.id
+                                ? { ...row, businessType: result.businessType }
+                                : row,
+                            ),
+                          },
+                      );
+                      setEditingBusiness(undefined);
+                      success("Business type updated");
+                    });
+                  }}
+                >
+                  <label className="block text-small font-semibold">
+                    Business type
+                    <select
+                      className={field}
+                      name="businessType"
+                      defaultValue={editingBusiness.businessType}
+                      disabled={busy}
+                      required
+                    >
+                      {Object.entries(businessLabels).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Field
+                    label="Reason for change"
+                    name="reason"
+                    required
+                    minLength={5}
+                    maxLength={200}
+                    disabled={busy}
+                  />
+                  {error && (
+                    <p role="alert" className="text-small text-danger-500">
+                      {error}
+                    </p>
+                  )}
+                  <section className="flex justify-end">
+                    <Button type="submit" disabled={busy}>
+                      {busy ? "Saving…" : "Save business type"}
+                    </Button>
+                  </section>
+                </form>
+              </Panel>
+            )}
             {selection && (
               <form
                 key={selection.row.id + selection.action}
@@ -498,7 +579,7 @@ export default function PlatformPage() {
                             <td className="p-3">
                               <strong>{row.name}</strong>
                               <p>
-                                {row.slug} · {row.businessType}
+                                {row.slug} · {businessLabels[row.businessType]}
                               </p>
                             </td>
                             <td className="p-3">{new Date(row.createdAt).toLocaleDateString()}</td>
@@ -513,6 +594,17 @@ export default function PlatformPage() {
                               ),
                             )}
                             <td className="p-3 space-x-2">
+                              <Button
+                                variant="mist"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => {
+                                  fail("");
+                                  setEditingBusiness(row);
+                                }}
+                              >
+                                Business type
+                              </Button>
                               {(["support", row.suspended ? "activate" : "suspend"] as const).map(
                                 (action) => (
                                   <Button

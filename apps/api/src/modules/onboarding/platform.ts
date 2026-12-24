@@ -10,7 +10,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type BusinessType } from "@prisma/client";
 import { z } from "zod";
 import { Public } from "../../common/auth/decorators";
 import { verifyPassword } from "../../common/crypto/password";
@@ -44,6 +44,12 @@ const action = z.discriminatedUnion("action", [
   z.object({
     action: z.enum(["suspend", "activate", "support"]),
     tenantId: id,
+    reason: z.string().trim().min(5).max(200),
+  }),
+  z.object({
+    action: z.literal("business_type"),
+    tenantId: id,
+    businessType: z.enum(["RETAIL", "WHOLESALE", "BOTH"]),
     reason: z.string().trim().min(5).max(200),
   }),
 ]);
@@ -168,6 +174,26 @@ export class Platform implements OnModuleDestroy {
         };
       }
       const tenantId = c.tenantId;
+      if (c.action === "business_type") {
+        const [previous] = await tx.$queryRaw<{ businessType: BusinessType }[]>`
+          SELECT business_type AS "businessType" FROM tenants WHERE id = ${tenantId}::uuid FOR UPDATE`;
+        if (!previous) throw new BadRequestException("Pharmacy unavailable");
+        if (previous.businessType === c.businessType) return { businessType: c.businessType };
+        await tx.$executeRaw`
+          UPDATE tenants SET business_type = ${c.businessType}::"BusinessType", updated_at = now()
+          WHERE id = ${tenantId}::uuid`;
+        const event = log(tenantId);
+        await tx.auditLog.createMany({
+          data: [
+            {
+              ...event,
+              before: previous,
+              after: { ...event.after, businessType: c.businessType },
+            },
+          ],
+        });
+        return { businessType: c.businessType };
+      }
       const tenant = await tx.tenant.findUnique({
         where: { id: tenantId },
         select: { name: true },

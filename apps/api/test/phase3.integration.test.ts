@@ -332,7 +332,28 @@ describe("Phase 3 branches, roles and numbering", () => {
       .post("/api/v1/auth/login")
       .send({ slug: owner.slug, email: owner.email, password: owner.password })
       .expect(200);
-    await client.patch("/api/v1/tenant/settings").send({ businessType: "BOTH" }).expect(200);
+    await client.patch("/api/v1/tenant/settings").send({ businessType: "BOTH" }).expect(400);
+    await prisma.withTenant(tenantId, (tx) =>
+      tx.tenant.update({ where: { id: tenantId }, data: { businessType: "BOTH" } }),
+    );
+    await client
+      .patch("/api/v1/tenant/settings")
+      .send({ defaultWarrantyTerms: "  Warranty subject to original invoice.  " })
+      .expect(200);
+    const warranty = await client.get("/api/v1/auth/me").expect(200);
+    expect(warranty.body.tenant).toMatchObject({
+      businessType: "BOTH",
+      defaultWarrantyTerms: "Warranty subject to original invoice.",
+    });
+    await client
+      .patch("/api/v1/tenant/settings")
+      .send({ defaultWarrantyTerms: "x".repeat(1001) })
+      .expect(400);
+    const cleared = await client
+      .patch("/api/v1/tenant/settings")
+      .send({ defaultWarrantyTerms: "" })
+      .expect(200);
+    expect(cleared.body.defaultWarrantyTerms).toBe("");
     const both = await client.get("/api/v1/features").expect(200);
     expect(both.body.features["wholesale.invoicing"]).toBe(true);
     const plans = app.get(ConfigService).getOrThrow<Record<string, string>>("TENANT_PLANS");

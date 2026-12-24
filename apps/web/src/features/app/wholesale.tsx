@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   formatPKR,
+  fromPaisa,
+  roundHalfUpDivide,
+  toPaisa,
   isWholesalePack,
   formatWholesaleBoxes,
   wholesaleBoxFactor,
@@ -26,7 +29,18 @@ import { Panel } from "../customer/panel";
 import { selectStyle } from "../catalog/data";
 import { success } from "@/lib/notifications";
 
-type Item = { medicineId: string; unit: string; quantity: number };
+type Item = {
+  medicineId: string;
+  unit: string;
+  quantity: number;
+  manualRate?: string;
+  manualDiscount?: string;
+  manualBonusPacks?: number;
+};
+type CustomerRates = {
+  discountBps: number;
+  rates: { medicineId: string; rate: number; discountBps: number }[];
+};
 type Medicine = {
   id: string;
   brand: string;
@@ -37,6 +51,7 @@ type Medicine = {
   unit: string;
   units: { name: string; factor: number }[];
   availableStock: number;
+  stockRate?: { paisa: number; units: number };
 };
 type Saved = { id: string; number: string; totalPaisa: number; paidPaisa: number; status: string };
 type InvoiceAction = "view" | "edit" | "delete" | "print";
@@ -92,11 +107,30 @@ const money = (paisa: number | bigint) => formatPKR(BigInt(paisa));
 const previewDelayMs = 250;
 const validQuantity = ({ quantity }: Item) =>
   Number.isInteger(quantity) && quantity >= 1 && quantity <= 100000;
-const emptyDetails: WholesaleInvoiceDetails = {
+function readMoney(value?: string) {
+  return value && /^\d{1,8}(\.\d{1,2})?$/.test(value) ? toPaisa(value) : undefined;
+}
+function itemIssue(item: Item) {
+  if (!validQuantity(item)) return "Enter a whole quantity from 1 to 100,000.";
+  if (item.manualRate !== undefined && (readMoney(item.manualRate) ?? 0n) <= 0n) {
+    return "Enter a positive rate with up to two decimal places.";
+  }
+  if (item.manualDiscount !== undefined && readMoney(item.manualDiscount) === undefined) {
+    return "Enter a discount in rupees with up to two decimal places.";
+  }
+  if (
+    item.manualBonusPacks !== undefined &&
+    (!Number.isInteger(item.manualBonusPacks) ||
+      item.manualBonusPacks < 0 ||
+      item.manualBonusPacks > 100000)
+  ) {
+    return "Enter a whole bonus quantity from 0 to 100,000.";
+  }
+}
+const emptyDetails: Omit<WholesaleInvoiceDetails, "warrantyTerms"> = {
   customerAddress: "",
   sellerLicence: "",
   remarks: "",
-  warrantyTerms: "",
 };
 const medicineName = (medicine: Medicine) =>
   [medicine.brand, medicine.strength, medicine.form].filter(Boolean).join(" ");
@@ -150,13 +184,15 @@ export function Wholesale() {
 }
 
 function Workspace({ branchId }: { branchId: string }) {
-  const { can } = useSession();
+  const { can, tenant } = useSession();
   const canManageInvoices = can("customer.manage");
   const path = "/wholesale/" + branchId;
   const [data, setData] = useState<Data>();
   const [customerId, setCustomer] = useState("");
+  const [customerPricing, setCustomerPricing] = useState<{ id: string; pricing: CustomerRates }>();
   const [items, setItems] = useState<Item[]>([]);
   const [hasWarranty, setWarranty] = useState(false);
+  const [warrantyOverride, setWarrantyOverride] = useState<string>();
   const [preview, setPreview] = useState<Preview>();
   const [quoteRevision, refreshQuote] = useState(0);
   const [saved, setSaved] = useState<Saved>();
@@ -169,7 +205,7 @@ function Workspace({ branchId }: { branchId: string }) {
   const [revision, refresh] = useState(0);
   const requestId = useRef("");
   const search = useLocalSearch();
-  const quotableItems = useMemo(() => items.filter(validQuantity), [items]);
+  const quotableItems = useMemo(() => items.filter((item) => !itemIssue(item)), [items]);
   const invalidQuantity = quotableItems.length !== items.length;
   const canPreview = Boolean(customerId && quotableItems.length);
   const draftKey = JSON.stringify([customerId, items, quoteRevision]);
@@ -184,12 +220,33 @@ function Workspace({ branchId }: { branchId: string }) {
     quote?.issues?.map((issue) => [issue.medicineId, issue.message]),
   );
   const displayedTotals = quote?.lines.length ? quote : undefined;
-  const invoiceDetails = { ...details, warrantyTerms: hasWarranty ? details.warrantyTerms : "" };
+  const pricing = customerPricing?.id === customerId ? customerPricing.pricing : undefined;
+  const customerRates = new Map(pricing?.rates.map((rate) => [rate.medicineId, rate]));
+  const invoiceDetails = {
+    ...details,
+    warrantyTerms: hasWarranty ? (warrantyOverride ?? tenant?.defaultWarrantyTerms ?? "") : "",
+  };
   const needsPrintApi =
     quote &&
     !hasItemIssues &&
     !quote.document &&
     (hasWarranty || Object.values(invoiceDetails).some((value) => value.trim()));
+  useEffect(() => {
+    if (!customerId) return;
+    let active = true;
+    request<CustomerRates>(`${path}/rates/${customerId}`, { timeoutMs: 30000 }).then(
+      (pricing) => {
+        if (active) setCustomerPricing({ id: customerId, pricing });
+      },
+      () => {
+        if (active) setCustomerPricing(undefined);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [customerId, path, revision]);
+
   useEffect(() => {
     let active = true;
     request<Data>(path)
@@ -276,6 +333,7 @@ function Workspace({ branchId }: { branchId: string }) {
       setInvoiceAction({ sale: result, action: "print" });
       setItems([]);
       setWarranty(false);
+      setWarrantyOverride(undefined);
       setDetails({ ...emptyDetails, sellerLicence: details.sellerLicence });
       refresh((count) => count + 1);
     } catch (cause) {
@@ -455,8 +513,8 @@ function Workspace({ branchId }: { branchId: string }) {
                         "Medicine",
                         "Box / Carton",
                         "Quantity",
-                        "Rate per box / carton",
-                        "Discount",
+                        "Rate per box / carton (Rs)",
+                        "Discount (Rs)",
                         "Bonus packs",
                         "Line total",
                         "Actions",
@@ -471,11 +529,54 @@ function Workspace({ branchId }: { branchId: string }) {
                     {items.map((item, index) => {
                       const medicine = medicines.get(item.medicineId)!;
                       const line = linesByMedicine.get(item.medicineId);
-                      const rowIssue = validQuantity(item)
-                        ? issuesByMedicine.get(item.medicineId)
-                        : "Enter a whole quantity from 1 to 100,000.";
+                      const rowIssue = itemIssue(item) ?? issuesByMedicine.get(item.medicineId);
                       const pack = medicine.units.find((unit) => unit.name === item.unit);
                       const boxFactor = wholesaleBoxFactor(medicine.unit, medicine.units);
+                      const customerRate = customerRates.get(medicine.id);
+                      const stockRate = medicine.stockRate;
+                      const estimatedRate =
+                        pack &&
+                        (customerRate
+                          ? BigInt(customerRate.rate) * BigInt(pack.factor)
+                          : stockRate && stockRate.paisa > 0 && stockRate.units > 0
+                            ? roundHalfUpDivide(
+                                BigInt(stockRate.paisa) * BigInt(pack.factor),
+                                BigInt(stockRate.units),
+                              )
+                            : undefined);
+                      const quotedRate = line?.packRatePaisa;
+                      const rate =
+                        quotedRate === null
+                          ? undefined
+                          : quotedRate === undefined
+                            ? estimatedRate
+                            : BigInt(quotedRate);
+                      const enteredRate =
+                        item.manualRate === undefined ? rate : readMoney(item.manualRate);
+                      const gross =
+                        enteredRate !== undefined && validQuantity(item)
+                          ? enteredRate * BigInt(item.quantity)
+                          : undefined;
+                      const discountBps = Math.max(
+                        pricing?.discountBps ?? 0,
+                        customerRate?.discountBps ?? 0,
+                      );
+                      const defaultDiscount = line
+                        ? BigInt(line.discount)
+                        : gross === undefined
+                          ? 0n
+                          : roundHalfUpDivide(gross * BigInt(discountBps), 10000n);
+                      const discount =
+                        item.manualDiscount === undefined
+                          ? defaultDiscount
+                          : readMoney(item.manualDiscount);
+                      const estimatedTotal =
+                        !rowIssue &&
+                        gross !== undefined &&
+                        discount !== undefined &&
+                        discount <= gross
+                          ? gross - discount
+                          : undefined;
                       function edit(changes: Partial<Item>) {
                         update(
                           items.map((row, rowIndex) =>
@@ -503,7 +604,13 @@ function Workspace({ branchId }: { branchId: string }) {
                               aria-label={"Unit for " + medicineName(medicine)}
                               className={selectStyle}
                               value={item.unit}
-                              onChange={(event) => edit({ unit: event.target.value })}
+                              onChange={(event) =>
+                                edit({
+                                  unit: event.target.value,
+                                  manualRate: undefined,
+                                  manualBonusPacks: undefined,
+                                })
+                              }
                             >
                               {medicine.units.map((unit) => (
                                 <option key={unit.name} value={unit.name}>
@@ -529,26 +636,72 @@ function Workspace({ branchId }: { branchId: string }) {
                             />
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
-                            {line && pack
-                              ? line.packRatePaisa === null
-                                ? "Varies by batch"
-                                : money(
-                                    line.packRatePaisa ?? BigInt(line.rate) * BigInt(pack.factor),
-                                  )
-                              : "-"}
+                            <input
+                              aria-label={`Rate in rupees for ${medicineName(medicine)}`}
+                              className="w-28 rounded-lg border border-line-soft p-2 tabular-nums"
+                              inputMode="decimal"
+                              value={item.manualRate ?? (rate === undefined ? "" : fromPaisa(rate))}
+                              placeholder={quotedRate === null ? "Varies by batch" : "Enter rate"}
+                              onChange={(event) => edit({ manualRate: event.target.value })}
+                              onBlur={() => {
+                                if (item.manualRate === "") edit({ manualRate: undefined });
+                              }}
+                            />
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
-                            {line ? money(line.discount) : "—"}
+                            <input
+                              aria-label={`Line discount in rupees for ${medicineName(medicine)}`}
+                              className="w-24 rounded-lg border border-line-soft p-2 tabular-nums"
+                              inputMode="decimal"
+                              value={item.manualDiscount ?? fromPaisa(defaultDiscount)}
+                              onChange={(event) => edit({ manualDiscount: event.target.value })}
+                              onBlur={() => {
+                                if (item.manualDiscount === "") edit({ manualDiscount: undefined });
+                              }}
+                            />
                           </td>
                           <td className="px-3 py-3">
-                            {line
-                              ? line.bonus
-                                ? formatWholesaleBoxes(line.bonus, boxFactor)
-                                : "0"
-                              : "—"}
+                            <input
+                              aria-label={`Bonus ${wholesalePackKind(item.unit)?.toLowerCase() === "carton" ? "cartons" : "boxes"} for ${medicineName(medicine)}`}
+                              className="w-24 rounded-lg border border-line-soft p-2 tabular-nums"
+                              type="number"
+                              min={0}
+                              max={100000}
+                              step={1}
+                              value={
+                                item.manualBonusPacks ??
+                                (pack && line && line.bonus % pack.factor === 0
+                                  ? line.bonus / pack.factor
+                                  : "")
+                              }
+                              placeholder={
+                                line && pack && line.bonus % pack.factor
+                                  ? formatWholesaleBoxes(line.bonus, boxFactor)
+                                  : "Auto"
+                              }
+                              onChange={(event) =>
+                                edit({
+                                  manualBonusPacks:
+                                    event.target.value === ""
+                                      ? undefined
+                                      : event.target.valueAsNumber,
+                                })
+                              }
+                            />
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 font-semibold">
-                            {line ? money(line.total) : "—"}
+                            {line ? (
+                              money(line.total)
+                            ) : estimatedTotal !== undefined ? (
+                              <>
+                                {money(estimatedTotal)}{" "}
+                                <small className="block font-normal text-charcoal-600">
+                                  Estimate
+                                </small>
+                              </>
+                            ) : (
+                              "—"
+                            )}
                           </td>
                           <td className="px-3 py-3">
                             <Button
@@ -605,11 +758,8 @@ function Workspace({ branchId }: { branchId: string }) {
                         className={selectStyle}
                         rows={3}
                         maxLength={1000}
-                        value={details.warrantyTerms}
-                        onChange={(event) => {
-                          const warrantyTerms = event.target.value;
-                          setDetails((current) => ({ ...current, warrantyTerms }));
-                        }}
+                        value={invoiceDetails.warrantyTerms}
+                        onChange={(event) => setWarrantyOverride(event.target.value)}
                       />
                     </label>
                   )}

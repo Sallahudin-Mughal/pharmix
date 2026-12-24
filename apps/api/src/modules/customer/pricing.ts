@@ -64,13 +64,13 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("preview"), customerId: id, medicineId: id, quantity: qty, date }),
 ]);
 
-export async function loadWholesalePricing(
+export async function loadCustomerWholesaleRates(
   tx: Tx,
   tenantId: string,
-  branchId: string,
-  { customerId, date, medicineIds }: { customerId: string; date: string; medicineIds: string[] },
+  customerId: string,
+  at: Date,
+  medicineIds?: string[],
 ) {
-  const at = new Date(date);
   const customer = await tx.customer.findFirst({ where: { tenantId, id: customerId } });
   if (!customer) throw new BadRequestException("Customer unavailable");
   const list = await tx.priceList.findFirst({
@@ -79,15 +79,38 @@ export async function loadWholesalePricing(
       ...(customer.priceListId ? { id: customer.priceListId } : { isDefault: true }),
     },
   });
+  const rates = list
+    ? await tx.priceListItem.findMany({
+        where: {
+          tenantId,
+          listId: list.id,
+          ...(medicineIds && { medicineId: { in: medicineIds } }),
+          effective: { lte: at },
+        },
+        orderBy: { effective: "desc" },
+        distinct: ["medicineId"],
+        select: { medicineId: true, rate: true, discountBps: true },
+      })
+    : [];
+  return { customer, list, rates };
+}
+
+export async function loadWholesalePricing(
+  tx: Tx,
+  tenantId: string,
+  branchId: string,
+  { customerId, date, medicineIds }: { customerId: string; date: string; medicineIds: string[] },
+) {
+  const at = new Date(date);
+  const { customer, list, rates } = await loadCustomerWholesaleRates(
+    tx,
+    tenantId,
+    customerId,
+    at,
+    medicineIds,
+  );
   const medicineId = { in: medicineIds };
-  const [rates, offers, stock] = await Promise.all([
-    list
-      ? tx.priceListItem.findMany({
-          where: { tenantId, listId: list.id, medicineId, effective: { lte: at } },
-          orderBy: { effective: "desc" },
-          distinct: ["medicineId"],
-        })
-      : [],
+  const [offers, stock] = await Promise.all([
     list
       ? tx.schemeItem.findMany({
           where: {
@@ -110,7 +133,13 @@ export async function loadWholesalePricing(
     if (batches) batches.push(batch);
     else stockByMedicine.set(batch.medicineId, [batch]);
   }
-  return (medicineId: string, quantity: number, wholePackFactor = 1) => {
+  return (
+    medicineId: string,
+    quantity: number,
+    wholePackFactor = 1,
+    manualRate?: { paisa: bigint; units: number },
+    manualBonusUnits?: number,
+  ) => {
     const item = rateByMedicine.get(medicineId);
     const free = (offer: (typeof offers)[number]) =>
       Math.floor((Math.floor(quantity / offer.buy) * offer.bonus) / wholePackFactor) *
@@ -118,7 +147,7 @@ export async function loadWholesalePricing(
     const offer = offers
       .filter((offer) => offer.medicineId === medicineId && offer.buy <= quantity)
       .sort((a, b) => b.scheme.priority - a.scheme.priority || free(b) - free(a))[0];
-    const bonus = offer ? free(offer) : 0;
+    const bonus = manualBonusUnits ?? (offer ? free(offer) : 0);
     const units = quantity + bonus;
     if (units > 2147483647) throw new BadRequestException("Quantity exceeds stock limits");
     const discountBps = Math.max(customer.discountBps, item?.discountBps ?? 0);
@@ -135,13 +164,19 @@ export async function loadWholesalePricing(
             const batch = lots.get(pick.batchId)!;
             const paidUnits = Math.min(remainingPaid, pick.quantity);
             remainingPaid -= paidUnits;
-            if (!item && paidUnits > 0 && (batch.tpPaisa <= 0n || batch.packSize <= 0)) {
+            if (
+              !manualRate &&
+              !item &&
+              paidUnits > 0 &&
+              (batch.tpPaisa <= 0n || batch.packSize <= 0)
+            ) {
               throw new BadRequestException(
                 `Batch ${batch.batchNo} has no usable trade price. Set a medicine rate or receive stock with a trade price.`,
               );
             }
-            const ratePaisa = item?.rate ?? (paidUnits > 0 ? batch.tpPaisa : 0n);
-            const rateUnits = item || paidUnits === 0 ? 1 : batch.packSize;
+            const ratePaisa =
+              manualRate?.paisa ?? item?.rate ?? (paidUnits > 0 ? batch.tpPaisa : 0n);
+            const rateUnits = manualRate?.units ?? (item || paidUnits === 0 ? 1 : batch.packSize);
             return {
               batch,
               quantity: pick.quantity,
@@ -156,22 +191,24 @@ export async function loadWholesalePricing(
             };
           })
         : null;
-    const gross = item
-      ? item.rate * BigInt(quantity)
-      : allocations && sumPaisa(allocations.map((pick) => pick.gross));
+    const gross = manualRate
+      ? roundHalfUpDivide(manualRate.paisa * BigInt(quantity), BigInt(manualRate.units))
+      : item
+        ? item.rate * BigInt(quantity)
+        : allocations && sumPaisa(allocations.map((pick) => pick.gross));
     const discount = gross === null ? null : roundHalfUpDivide(gross * BigInt(discountBps), 10000n);
     const total = gross === null || discount === null ? null : gross - discount;
     const cost = allocations?.reduce((sum, pick) => sum + pick.cost, 0n) ?? null;
     return {
-      list: item && list ? list.name : "Stock trade price",
-      listId: item ? list?.id : undefined,
+      list: manualRate ? "Manual rate" : item && list ? list.name : "Stock trade price",
+      listId: !manualRate && item ? list?.id : undefined,
       source: item ? ("PRICE_LIST" as const) : ("STOCK" as const),
       allocations,
       rate: gross === null ? null : roundHalfUpDivide(gross, BigInt(quantity)),
       gross,
       discountBps,
       discount,
-      scheme: offer?.scheme.name ?? null,
+      scheme: manualBonusUnits === undefined ? (offer?.scheme.name ?? null) : null,
       quantity,
       bonus,
       units,

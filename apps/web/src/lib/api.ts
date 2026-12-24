@@ -156,6 +156,7 @@ export interface Tenant {
   slug: string;
   businessType: BusinessType;
   fbrIntegrationRequired: boolean;
+  defaultWarrantyTerms?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -294,7 +295,7 @@ export const authApi = {
 };
 
 export const tenantApi = {
-  updateSettings: (input: { businessType?: BusinessType; fbrIntegrationRequired?: boolean }) =>
+  updateSettings: (input: { fbrIntegrationRequired?: boolean; defaultWarrantyTerms?: string }) =>
     request<Tenant>("/tenant/settings", { method: "PATCH", body: input }),
 };
 

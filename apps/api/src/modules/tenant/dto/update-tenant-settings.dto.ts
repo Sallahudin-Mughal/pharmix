@@ -1,12 +1,12 @@
-import { BusinessType } from "@prisma/client";
-import { IsBoolean, IsEnum, IsOptional } from "class-validator";
+import { IsBoolean, IsOptional, IsString, MaxLength, ValidateIf } from "class-validator";
 
 export class UpdateTenantSettingsDto {
   @IsOptional()
-  @IsEnum(BusinessType)
-  businessType?: BusinessType;
-
-  @IsOptional()
   @IsBoolean()
   fbrIntegrationRequired?: boolean;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @MaxLength(1000)
+  defaultWarrantyTerms?: string;
 }

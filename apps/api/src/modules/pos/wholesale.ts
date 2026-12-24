@@ -16,6 +16,7 @@ import {
 import { Prisma } from "@prisma/client";
 import {
   allocate,
+  MAX_SAFE_PAISA,
   isWholesalePack,
   wholesaleBoxFactor,
   wholesalePackKind,
@@ -35,7 +36,7 @@ import { TenantContext } from "../../common/tenant/tenant-context";
 import { PrismaService } from "../../prisma/prisma.service";
 import { id, parse } from "../catalog/schema";
 import { assertCredit, creditSnapshot } from "../customer/credit";
-import { loadWholesalePricing } from "../customer/pricing";
+import { loadCustomerWholesaleRates, loadWholesalePricing } from "../customer/pricing";
 import { DocumentSequenceService } from "../document/document-sequence.service";
 import { today } from "../inventory/stock";
 import { lockKey, postCustomerSale, returnInput, returnSale, status } from "./accounts";
@@ -61,6 +62,10 @@ const claimInput = z.discriminatedUnion("action", [
 
 type Tx = Prisma.TransactionClient;
 type Scope = { tenantId: string; branchId: string; cashierId: string };
+const manualMoney = z
+  .string()
+  .trim()
+  .regex(/^\d{1,8}(\.\d{1,2})?$/);
 const invoice = z
   .object({
     customerId: id,
@@ -70,6 +75,11 @@ const invoice = z
           medicineId: id,
           unit: z.string().min(1).max(120),
           quantity: z.number().int().min(1).max(100000),
+          manualRate: manualMoney
+            .refine((value) => Number(value) > 0, "Rate must be positive")
+            .optional(),
+          manualDiscount: manualMoney.optional(),
+          manualBonusPacks: z.number().int().min(0).max(100000).optional(),
           warranty: z.boolean().default(false),
         }),
       )
@@ -237,7 +247,8 @@ export class WholesaleController {
         }),
         tx.stockBatch.findMany({
           where: { tenantId, branchId, quantity: { gt: 0 }, expiry: { gt: new Date(today()) } },
-          select: { medicineId: true, quantity: true },
+          orderBy: [{ expiry: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+          select: { medicineId: true, quantity: true, tpPaisa: true, packSize: true },
         }),
         tx.sale.findMany({
           where: { tenantId, branchId, saleType: "WHOLESALE", status: { not: "VOID" } },
@@ -258,16 +269,21 @@ export class WholesaleController {
         catalog.map((medicine) => [medicine.id, wholesaleBoxFactor(medicine.unit, medicine.units)]),
       );
       const availableByMedicine = new Map<string, number>();
-      for (const { medicineId, quantity } of batches) {
+      const stockRates = new Map<string, { paisa: bigint; units: number }>();
+      for (const { medicineId, quantity, tpPaisa, packSize } of batches) {
         const factor = wholesaleOnly ? (boxFactors.get(medicineId) ?? 1) : 1;
         const sellable = quantity - (quantity % factor);
         availableByMedicine.set(medicineId, (availableByMedicine.get(medicineId) ?? 0) + sellable);
+        if (sellable > 0 && !stockRates.has(medicineId)) {
+          stockRates.set(medicineId, { paisa: tpPaisa, units: packSize });
+        }
       }
       const medicines = catalog.map((medicine) => {
         const factor = boxFactors.get(medicine.id);
         return {
           ...medicine,
           availableStock: availableByMedicine.get(medicine.id) ?? 0,
+          stockRate: stockRates.get(medicine.id),
           units: medicine.units.filter(
             (unit) =>
               isWholesalePack(unit.name) &&
@@ -290,6 +306,24 @@ export class WholesaleController {
         })),
       };
     });
+  }
+
+  @Get("rates/:customer")
+  rates(@Param("branch") branch: string, @Param("customer") customer: string) {
+    const customerId = parse(id, customer);
+    return this.run(
+      branch,
+      async (tx, { tenantId }) => {
+        const { rates, customer } = await loadCustomerWholesaleRates(
+          tx,
+          tenantId,
+          customerId,
+          new Date(today()),
+        );
+        return { rates, discountBps: customer.discountBps };
+      },
+      "quote",
+    );
   }
 
   @Get("returns")
@@ -570,6 +604,7 @@ export class WholesaleController {
     const rows: Omit<Prisma.SaleItemCreateManyInput, "tenantId" | "saleId">[] = [];
     const packRates: bigint[] = [];
     const issues: { medicineId: string; message: string }[] = [];
+    const canDiscount = this.permissions.has(this.context.require().role, "sale.discount.above_10");
     for (const item of input.items) {
       try {
         if (!isWholesalePack(item.unit)) {
@@ -587,7 +622,13 @@ export class WholesaleController {
         const quantity = item.quantity * unit.factor;
         if (quantity > 2147483647)
           throw new BadRequestException(label + " quantity exceeds stock limits");
-        const quote = price(medicine.id, quantity, boxFactor);
+        const manualRate =
+          item.manualRate === undefined
+            ? undefined
+            : { paisa: toPaisa(item.manualRate), units: unit.factor };
+        const manualBonusUnits =
+          item.manualBonusPacks === undefined ? undefined : item.manualBonusPacks * unit.factor;
+        const quote = price(medicine.id, quantity, boxFactor, manualRate, manualBonusUnits);
         if (
           !quote.allocations ||
           quote.gross === null ||
@@ -598,13 +639,23 @@ export class WholesaleController {
             `Full ${unit.name.toLowerCase()} available: ${Math.floor(quote.available / unit.factor)}. ` +
               `Requested: ${item.quantity}${quote.bonus ? " plus bonus stock" : ""}.`,
           );
-        const discounts = allocate(
-          quote.discount,
-          quote.allocations.map((pick) => pick.gross),
-        );
+        const discount =
+          item.manualDiscount === undefined ? quote.discount : toPaisa(item.manualDiscount);
+        if (discount > quote.gross)
+          throw new BadRequestException("Discount cannot exceed the line subtotal.");
+        if (item.manualDiscount !== undefined && discount * 10n > quote.gross && !canDiscount) {
+          throw new BadRequestException("A discount above 10% requires permission.");
+        }
+        const amounts = manualRate
+          ? allocate(
+              quote.gross,
+              quote.allocations.map((pick) => BigInt(pick.paidUnits)),
+            )
+          : quote.allocations.map((pick) => pick.gross);
+        const discounts = allocate(discount, amounts);
         const soldPackRates = new Set<bigint>();
         quote.allocations.forEach(
-          ({ batch, quantity: allocated, paidUnits, cost, ratePaisa, rateUnits, gross }, index) => {
+          ({ batch, quantity: allocated, paidUnits, cost, ratePaisa, rateUnits }, index) => {
             const discountPaisa = discounts[index]!;
             const packRate = roundHalfUpDivide(ratePaisa * BigInt(unit.factor), BigInt(rateUnits));
             packRates.push(packRate);
@@ -624,7 +675,7 @@ export class WholesaleController {
               billDiscountPaisa: 0n,
               taxRateBps: 0,
               taxPaisa: 0n,
-              lineTotalPaisa: gross - discountPaisa,
+              lineTotalPaisa: amounts[index]! - discountPaisa,
               costTotalPaisa: cost,
               mrpPaisa: batch.mrpPaisa,
               packSize: batch.packSize,
@@ -645,8 +696,8 @@ export class WholesaleController {
           rate: quote.rate,
           packRatePaisa: soldPackRates.size === 1 ? [...soldPackRates][0]! : null,
           gross: quote.gross,
-          discount: quote.discount,
-          total: quote.total,
+          discount,
+          total: quote.gross - discount,
         });
       } catch (cause) {
         if (lock || !(cause instanceof BadRequestException)) throw cause;
@@ -654,11 +705,22 @@ export class WholesaleController {
       }
     }
     const subtotalPaisa = sumPaisa(lines.map((line) => line.gross));
+    if (subtotalPaisa > MAX_SAFE_PAISA)
+      throw new BadRequestException("Invoice subtotal is too large.");
     const discountPaisa = sumPaisa(lines.map((line) => line.discount));
     const totalPaisa = subtotalPaisa - discountPaisa;
     const pricedInput = {
       customerId: input.customerId,
-      items: input.items.map(({ medicineId, unit, quantity }) => ({ medicineId, unit, quantity })),
+      items: input.items.map(
+        ({ medicineId, unit, quantity, manualRate, manualDiscount, manualBonusPacks }) => ({
+          medicineId,
+          unit,
+          quantity,
+          manualRate,
+          manualDiscount,
+          manualBonusPacks,
+        }),
+      ),
     };
     const version = createHash("sha256")
       .update(JSON.stringify(toJsonSafe({ input: pricedInput, date, lines, rows, packRates })))

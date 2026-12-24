@@ -718,6 +718,17 @@ it.runIf(process.env.TEST_PLATFORM_DATABASE_URL)(
       .expect(201);
     expect(directory.body.rows).toMatchObject([{ slug, _count: { branches: 1, users: 1 } }]);
     const ownerSession = (await http.post("/auth/login").send(owner).expect(200)).body;
+    const changeBusinessType = (bearer: string) =>
+      http.post("/platform").auth(bearer, auth).send({
+        action: "business_type",
+        tenantId: provisioned.body.tenant.id,
+        businessType: "BOTH",
+        reason: "Enable retail and wholesale",
+      });
+    await changeBusinessType(ownerSession.accessToken).expect(401);
+    expect((await changeBusinessType(login.body.token).expect(201)).body.businessType).toBe("BOTH");
+    const updatedOwner = (await http.post("/auth/login").send(owner).expect(200)).body;
+    expect(updatedOwner.tenant.businessType).toBe("BOTH");
     const ownerBranches = (
       await http.get("/branches").auth(ownerSession.accessToken, auth).expect(200)
     ).body.branches;

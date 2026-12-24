@@ -12,6 +12,7 @@ export const tenantDetailSelect = {
   slug: true,
   businessType: true,
   fbrIntegrationRequired: true,
+  defaultWarrantyTerms: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.TenantSelect;
@@ -45,10 +46,10 @@ export class TenantService {
       const after = await tx.tenant.update({
         where: { id: auth.tenantId },
         data: {
-          ...(dto.businessType !== undefined ? { businessType: dto.businessType } : {}),
           ...(dto.fbrIntegrationRequired !== undefined
             ? { fbrIntegrationRequired: dto.fbrIntegrationRequired }
             : {}),
+          defaultWarrantyTerms: dto.defaultWarrantyTerms?.trim(),
         },
         select: tenantDetailSelect,
       });
@@ -62,10 +63,12 @@ export class TenantService {
         before: {
           businessType: before.businessType,
           fbrIntegrationRequired: before.fbrIntegrationRequired,
+          defaultWarrantyTerms: before.defaultWarrantyTerms,
         },
         after: {
           businessType: after.businessType,
           fbrIntegrationRequired: after.fbrIntegrationRequired,
+          defaultWarrantyTerms: after.defaultWarrantyTerms,
         },
         ip,
       });

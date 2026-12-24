@@ -410,12 +410,12 @@ describe("Phase 13 customers and credit control", () => {
     const previewInvoice = () =>
       http.post(`${wholesalePath}/quote`).auth(token, auth).send(invoice).expect(201);
     const beforeSale = (await previewInvoice()).body;
-    const checkoutInvoice = (payment: string, version: string) =>
+    const checkoutInvoice = (payment: string, version: string, items = invoice.items) =>
       http
         .post(`${wholesalePath}/checkout`)
         .auth(token, auth)
         .send({
-          invoice,
+          invoice: { ...invoice, items },
           version,
           payment,
           requestId: randomUUID(),
@@ -446,7 +446,65 @@ describe("Phase 13 customers and credit control", () => {
     const recentAfterDelete = (await http.get(wholesalePath).auth(token, auth).expect(200)).body
       .recent;
     expect(recentAfterDelete).not.toContainEqual(expect.objectContaining({ id: savedInvoice.id }));
-    const paidInvoice = (await checkoutInvoice("CASH", afterDelete.version)).body;
+    await http.get(`${wholesalePath}/rates/${customer}`).auth(token, auth).expect(200);
+    const manualItems = invoice.items.map((item) => ({
+      ...item,
+      manualRate: "123.45",
+      manualDiscount: "3.45",
+      manualBonusPacks: 1,
+    }));
+    const manualQuote = (
+      await http
+        .post(`${wholesalePath}/quote`)
+        .auth(token, auth)
+        .send({ customerId: customer, items: manualItems })
+        .expect(201)
+    ).body;
+    expect(manualQuote).toMatchObject({
+      subtotalPaisa: 12345,
+      discountPaisa: 345,
+      totalPaisa: 12000,
+      lines: [{ packRatePaisa: 12345, list: "Manual rate", bonus: 10 }],
+    });
+    const paidInvoice = (await checkoutInvoice("CASH", manualQuote.version, manualItems)).body;
+    expect(paidInvoice).toMatchObject({ totalPaisa: 12000, paidPaisa: 12000 });
+    const printed = (
+      await http.get(`${wholesalePath}/invoices/${paidInvoice.id}`).auth(token, auth).expect(200)
+    ).body;
+    expect(printed.totalPaisa).toBe(12000);
+    expect(
+      printed.lines.reduce(
+        (total: number, line: { bonusUnits: number }) => total + line.bonusUnits,
+        0,
+      ),
+    ).toBe(10);
+    const receivedBonus = await db.withTenant(tenantId, (tx) =>
+      tx.stockMovement.aggregate({
+        where: { documentId: paidInvoice.id, type: "SALE_BONUS" },
+        _sum: { quantity: true },
+      }),
+    );
+    expect(receivedBonus._sum.quantity).toBe(10);
+    const unavailableBonus = (
+      await http
+        .post(`${wholesalePath}/quote`)
+        .auth(token, auth)
+        .send({
+          customerId: customer,
+          items: manualItems.map((item) => ({ ...item, manualBonusPacks: 100000 })),
+        })
+        .expect(201)
+    ).body;
+    expect(unavailableBonus).toMatchObject({
+      version: null,
+      issues: [{ medicineId: medicine, message: expect.stringContaining("plus bonus stock") }],
+    });
+    expect(
+      printed.lines.reduce(
+        (total: number, line: { discountPaisa: number }) => total + line.discountPaisa,
+        0,
+      ),
+    ).toBe(345);
     await http.delete(`${wholesalePath}/invoices/${paidInvoice.id}`).auth(token, auth).expect(409);
     await http
       .get("/reports/" + branch + "?kind=stock")

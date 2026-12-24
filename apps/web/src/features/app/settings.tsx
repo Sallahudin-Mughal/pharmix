@@ -9,14 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProfileCard } from "@/components/ui/profile-card";
 import { Switch } from "@/components/ui/switch";
-import {
-  ApiError,
-  messageOf,
-  featuresApi,
-  tenantApi,
-  type BusinessType,
-  type FeatureKey,
-} from "@/lib/api";
+import { ApiError, messageOf, featuresApi, tenantApi, type FeatureKey } from "@/lib/api";
 import { ROLE_LABEL } from "./staff";
 import { useSession } from "./session";
 
@@ -43,24 +36,6 @@ const FEATURE_LABELS: Array<{ key: FeatureKey; label: string; description: strin
   },
 ];
 
-const BUSINESS_OPTIONS: Array<{ value: BusinessType; label: string; hint: string }> = [
-  {
-    value: "RETAIL",
-    label: "Retail pharmacy",
-    hint: "Walk-in counter sales and retail receipts.",
-  },
-  {
-    value: "WHOLESALE",
-    label: "Wholesale distribution",
-    hint: "Bulk invoices, dealer ledgers and credit.",
-  },
-  {
-    value: "BOTH",
-    label: "Retail + wholesale",
-    hint: "One stock pool with both counter and trade sales.",
-  },
-];
-
 const DATE_FORMAT = new Intl.DateTimeFormat("en-PK", {
   day: "2-digit",
   month: "long",
@@ -69,8 +44,10 @@ const DATE_FORMAT = new Intl.DateTimeFormat("en-PK", {
 
 export function Settings() {
   const { tenant, user, features, can, refresh, signOut } = useSession();
-  const [businessType, setBusinessType] = useState<BusinessType>(tenant?.businessType ?? "RETAIL");
   const [fbrRequired, setFbrRequired] = useState(tenant?.fbrIntegrationRequired ?? false);
+  const [warrantyDraft, setWarrantyDraft] = useState<string>();
+  const savedWarrantyTerms = tenant?.defaultWarrantyTerms ?? "";
+  const warrantyTerms = warrantyDraft ?? savedWarrantyTerms;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,7 +72,7 @@ export function Settings() {
   }, [tenant?.id, tenant?.businessType]);
 
   const dirty =
-    businessType !== tenant?.businessType || fbrRequired !== tenant?.fbrIntegrationRequired;
+    fbrRequired !== tenant?.fbrIntegrationRequired || warrantyTerms.trim() !== savedWarrantyTerms;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -104,8 +81,14 @@ export function Settings() {
     setBusy(true);
 
     try {
-      await tenantApi.updateSettings({ businessType, fbrIntegrationRequired: fbrRequired });
+      await tenantApi.updateSettings({
+        fbrIntegrationRequired: fbrRequired,
+        ...(warrantyTerms.trim() !== savedWarrantyTerms && {
+          defaultWarrantyTerms: warrantyTerms.trim(),
+        }),
+      });
       await refresh();
+      setWarrantyDraft(undefined);
       success("Settings saved");
     } catch (caught) {
       setError(messageOf(caught, "Could not save settings."));
@@ -120,8 +103,7 @@ export function Settings() {
         <p className="eyebrow">Business</p>
         <h1 className="mt-2 text-h1 font-extrabold text-charcoal-900">Business settings</h1>
         <p className="mt-2 max-w-xl text-body text-charcoal-600">
-          How this pharmacy sells, and whether tax invoices must go through FBR. Changes apply to
-          the whole pharmacy.
+          Manage invoice defaults, FBR requirements and available modules for this pharmacy.
         </p>
       </header>
 
@@ -138,40 +120,28 @@ export function Settings() {
             </div>
           ) : null}
 
-          <fieldset className="mt-5 space-y-3">
-            <legend className="text-small font-semibold text-charcoal-800">Business type</legend>
-            {BUSINESS_OPTIONS.map((option) => {
-              const selected = businessType === option.value;
-              return (
-                <label
-                  key={option.value}
-                  className={`flex cursor-pointer items-start gap-3 rounded-md border px-4 py-3 transition duration-fast ease-soft ${
-                    selected
-                      ? "border-cobalt-500 bg-cobalt-50/60"
-                      : "border-line-strong bg-white hover:border-charcoal-400"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="businessType"
-                    value={option.value}
-                    checked={selected}
-                    disabled={!canManage}
-                    onChange={() => {
-                      setBusinessType(option.value);
-                    }}
-                    className="mt-1 size-4 accent-cobalt-500"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-[15px] font-semibold text-charcoal-900">
-                      {option.label}
-                    </span>
-                    <span className="mt-0.5 block text-small text-charcoal-600">{option.hint}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </fieldset>
+          <section className="mt-6 space-y-2 border-t border-line-soft pt-5">
+            <label
+              htmlFor="default-warranty-terms"
+              className="block text-small font-semibold text-charcoal-800"
+            >
+              Default wholesale warranty terms
+            </label>
+            <p id="default-warranty-help" className="text-small text-charcoal-600">
+              This text fills in when you turn on warranty for a new wholesale invoice. You can edit
+              it on that invoice.
+            </p>
+            <textarea
+              id="default-warranty-terms"
+              aria-describedby="default-warranty-help"
+              className="block w-full resize-y rounded-md border border-line-strong bg-white px-3 py-2 text-small focus-visible:ring-2 focus-visible:ring-cobalt-500"
+              rows={4}
+              maxLength={1000}
+              value={warrantyTerms}
+              disabled={!canManage || busy}
+              onChange={(event) => setWarrantyDraft(event.target.value)}
+            />
+          </section>
 
           <div className="mt-6 border-t border-line-soft pt-5">
             <Switch

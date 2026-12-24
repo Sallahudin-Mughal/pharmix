@@ -37,6 +37,7 @@ interface PublicTenant {
   slug: string;
   businessType: BusinessType;
   fbrIntegrationRequired: boolean;
+  defaultWarrantyTerms: string;
 }
 
 interface PublicUser {
@@ -83,6 +84,7 @@ const tenantSelect = {
   slug: true,
   businessType: true,
   fbrIntegrationRequired: true,
+  defaultWarrantyTerms: true,
 } satisfies Prisma.TenantSelect;
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
