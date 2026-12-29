@@ -182,7 +182,7 @@ export function StockPurchaseReport({
   }
 
   return (
-    <section className="surface min-w-0 space-y-6 p-5 sm:p-6" aria-label="Stock purchase report">
+    <section className="min-w-0 space-y-6" aria-label="Stock purchase report">
       <header className="grid gap-4 sm:grid-cols-3">
         <label className={labelStyle}>
           Month
