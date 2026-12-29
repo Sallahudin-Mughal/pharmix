@@ -28,7 +28,7 @@ export const LedgerIcon = (props: IconProps) => (
 );
 
 export const PencilIcon = (props: IconProps) => (
-  <Svg width={28} height={28} className="size-7 shrink-0" {...props}>
+  <Svg width={24} height={24} className="size-6 shrink-0" {...props}>
     <path d="m3 21 1-5L16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4" />
   </Svg>
 );
@@ -47,20 +47,20 @@ export const PlusIcon = (props: IconProps) => (
 );
 
 export const EyeIcon = (props: IconProps) => (
-  <Svg width={28} height={28} className="size-7 shrink-0" {...props}>
+  <Svg width={24} height={24} className="size-6 shrink-0" {...props}>
     <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
     <circle cx="12" cy="12" r="3" />
   </Svg>
 );
 
 export const TrashIcon = (props: IconProps) => (
-  <Svg width={28} height={28} className="size-7 shrink-0" {...props}>
+  <Svg width={24} height={24} className="size-6 shrink-0" {...props}>
     <path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6" />
   </Svg>
 );
 
 export const PrinterIcon = (props: IconProps) => (
-  <Svg width={28} height={28} className="size-7 shrink-0" {...props}>
+  <Svg width={24} height={24} className="size-6 shrink-0" {...props}>
     <path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M6 14h12v7H6zM18 12h1" />
   </Svg>
 );

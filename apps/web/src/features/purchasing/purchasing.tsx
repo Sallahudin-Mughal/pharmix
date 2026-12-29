@@ -18,6 +18,7 @@ import { Suppliers, SupplierDialog } from "./suppliers";
 import { SupplierLedger } from "./ledger";
 import { ChequeTable, PaymentForm, chequeStatus, usePaymentDay } from "./payments";
 import { GoodsReceiptsTable, OrderItemsTable, ReturnStockForm } from "./stock-tables";
+import { StockPurchaseReport } from "./stock-purchase-report";
 import {
   day,
   due,
@@ -44,7 +45,7 @@ const messages = {
 const tabs = ["New Purchase", "Suppliers", "Returns", "Payments"] as const;
 type Tab = (typeof tabs)[number] | "Ledger" | "Goods receipts";
 export function Purchasing({
-  initialTab = "Suppliers",
+  initialTab = "New Purchase",
   onlyTab,
   initialSupplierId = "",
 }: {
@@ -84,6 +85,7 @@ function Workspace({
   const [data, setData] = useState<Snapshot>();
   const [selected, select] = useState(initialSupplierId);
   const [tab, setTab] = useState<Tab>(initialTab);
+  const [showPurchaseReport, setShowPurchaseReport] = useState(false);
   const [editing, edit] = useState<Supplier | null>();
   const [order, setOrder] = useState<Order>();
   const [creating, create] = useState(false);
@@ -262,7 +264,35 @@ function Workspace({
         )
       ) : (
         <>
-          {supplier && tab !== "Suppliers" && (
+          {onlyTab && initialTab === "Goods receipts" && (
+            <nav aria-label="Stocks" className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant={showPurchaseReport ? "ghost" : "secondary"}
+                aria-pressed={!showPurchaseReport}
+                onClick={() => setShowPurchaseReport(false)}
+              >
+                Goods receipts
+              </Button>
+              <Button
+                size="sm"
+                variant={showPurchaseReport ? "secondary" : "ghost"}
+                aria-pressed={showPurchaseReport}
+                onClick={() => setShowPurchaseReport(true)}
+              >
+                Purchase history &amp; summary
+              </Button>
+            </nav>
+          )}
+          {showPurchaseReport && (
+            <StockPurchaseReport
+              data={data}
+              currentMonth={today.slice(0, 7)}
+              branchName={activeBranch?.name ?? ""}
+              wholesale={wholesale}
+            />
+          )}
+          {supplier && tab !== "Suppliers" && !showPurchaseReport && (
             <section className="surface grid items-center gap-5 p-5 sm:grid-cols-3">
               <label className={labelStyle}>
                 Supplier
@@ -299,7 +329,7 @@ function Workspace({
                 <Button
                   key={name}
                   size="sm"
-                  disabled={!supplier && name !== "Suppliers"}
+                  disabled={!supplier && name !== "New Purchase" && name !== "Suppliers"}
                   aria-pressed={name === tab}
                   variant={name === tab ? "secondary" : "ghost"}
                   onClick={() => open(name)}
@@ -309,7 +339,13 @@ function Workspace({
               ))}
             </nav>
           )}
-          <section className="surface min-w-0 space-y-5 p-5 sm:p-6">
+          <section hidden={showPurchaseReport} className="surface min-w-0 space-y-5 p-5 sm:p-6">
+            {tab === "New Purchase" && !supplier && (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-small">Add a supplier to create a purchase order.</p>
+                <Button onClick={() => open("Suppliers")}>Go to Suppliers</Button>
+              </div>
+            )}
             {tab === "Suppliers" && (
               <Suppliers
                 data={data}

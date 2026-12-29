@@ -176,7 +176,7 @@ class Purchasing {
           purchaseOrderItemRows: { include: { medicine: { select: { unit: true, units: true } } } },
         },
       }),
-      db.grn.findMany({ where, orderBy }),
+      db.grn.findMany({ where, orderBy, include: { supplier: { select: { name: true } } } }),
       db.stockBatch.findMany({
         where: { ...where, item: { isNot: null } },
         orderBy,
@@ -187,6 +187,7 @@ class Purchasing {
               brand: true,
               strength: true,
               unit: true,
+              manufacturer: { select: { id: true, name: true } },
               units: { select: { name: true, factor: true } },
             },
           },

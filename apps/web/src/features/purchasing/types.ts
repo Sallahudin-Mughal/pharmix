@@ -24,6 +24,7 @@ export type Order = {
   purchaseOrderItemRows: Line[];
 };
 export type Receipt = Omit<Order, "purchaseOrderItemRows"> & {
+  supplier?: { name: string };
   orderId?: string | null;
   totalPaisa: number;
   paidPaisa: number;
@@ -44,6 +45,7 @@ export type Batch = {
     brand: string;
     strength: string;
     unit: string;
+    manufacturer?: { id: string; name: string };
     units?: { name: string; factor: number }[];
   };
 };

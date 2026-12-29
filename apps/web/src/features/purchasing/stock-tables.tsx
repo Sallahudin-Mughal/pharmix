@@ -10,7 +10,7 @@ const numberCell = "whitespace-nowrap text-right tabular-nums";
 const itemCell = "min-w-36 max-w-64 font-semibold [overflow-wrap:anywhere]";
 const money = (paisa: number) => formatPKR(BigInt(paisa));
 
-function StockTable({
+export function StockTable({
   label,
   columns,
   numericFrom,
@@ -46,7 +46,7 @@ function StockTable({
   );
 }
 
-function boxesPerPack(size: number, factor: number | undefined) {
+export function boxesPerPack(size: number, factor: number | undefined) {
   if (!factor || size % factor) return "Legacy pack";
   return size === factor ? "1 box" : `Carton × ${size / factor} boxes`;
 }

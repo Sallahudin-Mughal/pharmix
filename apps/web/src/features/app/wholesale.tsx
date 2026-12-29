@@ -939,7 +939,7 @@ function Workspace({ branchId }: { branchId: string }) {
                             key={action}
                             size="sm"
                             variant="mist"
-                            className={`size-11 p-0 focus-visible:ring-2 focus-visible:ring-cobalt-600 motion-safe:active:scale-95 ${action === "delete" ? "text-danger-500 hover:border-danger-500 hover:bg-danger-50" : ""}`}
+                            className={`size-11 !p-0 focus-visible:ring-2 focus-visible:ring-cobalt-600 motion-safe:active:scale-95 ${action === "delete" ? "text-danger-500 hover:border-danger-500 hover:bg-danger-50" : ""}`}
                             aria-label={`${label} invoice ${invoice.number}`}
                             title={
                               unavailable
@@ -949,7 +949,7 @@ function Workspace({ branchId }: { branchId: string }) {
                             disabled={unavailable}
                             onClick={() => setInvoiceAction({ sale: invoice, action })}
                           >
-                            <Icon className="size-10" />
+                            <Icon strokeWidth={2} />
                           </Button>
                         );
                       })}
