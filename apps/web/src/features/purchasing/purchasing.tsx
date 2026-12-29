@@ -280,7 +280,7 @@ function Workspace({
                 aria-pressed={showPurchaseReport}
                 onClick={() => setShowPurchaseReport(true)}
               >
-                Purchase history &amp; summary
+                Purchase history
               </Button>
             </nav>
           )}
