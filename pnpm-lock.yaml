@@ -154,6 +154,9 @@ importers:
       '@astryxdesign/theme-neutral':
         specifier: 0.7.26
         version: 0.7.26(@astryxdesign/core@0.7.26(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
+      '@pharmix/api':
+        specifier: workspace:*
+        version: link:../api
       '@pharmix/shared':
         specifier: workspace:^
         version: link:../../packages/shared

@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { handle } from "../../../../../../api/next/handler";
+import { handle } from "@pharmix/api/next/handler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

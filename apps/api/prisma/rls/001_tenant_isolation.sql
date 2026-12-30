@@ -66,6 +66,8 @@ BEGIN
     REVOKE INSERT, UPDATE, DELETE ON global_medicines FROM pharma_app;
     REVOKE INSERT, UPDATE, DELETE ON platform_suspensions, customer_types FROM pharma_app;
     REVOKE UPDATE, DELETE ON ledger_entries, stock_movements, payment_allocations, payments FROM pharma_app;
+    -- Cheque clearing must leave the payment amount and other fields immutable.
+    GRANT UPDATE (cheque_cleared_at) ON public.payments TO pharma_app;
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pharma_app;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public
       GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO pharma_app;
