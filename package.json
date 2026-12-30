@@ -7,8 +7,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "turbo run dev",
-    "build": "turbo run build",
+    "dev": "pnpm --filter @pharmix/web dev",
+    "build": "pnpm --filter @pharmix/web build",
     "lint": "turbo run lint",
     "test": "turbo run test",
     "test:integration": "pnpm --filter @pharmix/api test:integration",
@@ -24,7 +24,8 @@
     "db:status": "powershell -ExecutionPolicy Bypass -File scripts/local-db.ps1 status",
     "db:bootstrap": "powershell -ExecutionPolicy Bypass -File scripts/local-db.ps1 bootstrap",
     "db:reset": "powershell -ExecutionPolicy Bypass -File scripts/local-db.ps1 reset",
-    "prepare": "husky"
+    "prepare": "husky",
+    "start": "pnpm --filter @pharmix/web start"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

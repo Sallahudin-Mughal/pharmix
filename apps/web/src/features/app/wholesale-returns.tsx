@@ -61,8 +61,16 @@ export function WholesaleReturns({
 }) {
   const path = "/wholesale/" + branchId;
   const { query, term, search } = useLocalSearch();
-  const [data, setData] = useState<Data>();
-  const [saleId, setSaleId] = useState("");
+  const [data, setData] = useState<Data & { searchTerm: string }>();
+  const [selectedId, setSaleId] = useState("");
+  const input = query.trim().toLowerCase();
+  const matches = data?.searchTerm === input ? data.invoices : undefined;
+  const directInvoice =
+    input && matches
+      ? (matches.find((invoice) => invoice.number.toLowerCase() === input) ??
+        (matches.length === 1 ? matches[0] : undefined))
+      : undefined;
+  const saleId = directInvoice?.id ?? selectedId;
   const [lines, setLines] = useState<Line[]>();
   const [lineId, setLineId] = useState("");
   const [revision, refresh] = useState(0);
@@ -80,7 +88,7 @@ export function WholesaleReturns({
     let live = true;
     request<Data>(path + "/returns?q=" + encodeURIComponent(term))
       .then((result) => {
-        if (live) setData(result);
+        if (live) setData({ ...result, searchTerm: term });
       })
       .catch((cause) => {
         if (live) fail(messageOf(cause, "Could not load returns"));
@@ -210,8 +218,12 @@ export function WholesaleReturns({
           maxLength={100}
           value={query}
           onChange={(event) => {
-            search(event.target.value);
-            selectInvoice("");
+            const value = event.target.value;
+            search(value);
+            if (value.trim().toLowerCase() !== input) {
+              fail("");
+              selectInvoice("");
+            }
           }}
         />
         {!data && !error && <LoadingSkeleton label="Loading invoices" variant="form" rows={2} />}
@@ -223,22 +235,33 @@ export function WholesaleReturns({
             }}
           >
             <fieldset className="space-y-4" disabled={busy}>
-              <label className="block text-small font-semibold">
-                Invoice <RequiredMark />
-                <select
-                  className={selectStyle}
-                  required
-                  value={saleId}
-                  onChange={(event) => selectInvoice(event.target.value)}
-                >
-                  <option value="">Select invoice</option>
-                  {data.invoices.map((invoice) => (
-                    <option key={invoice.id} value={invoice.id}>
-                      {invoice.number} · {invoice.customer?.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {directInvoice ? (
+                <p role="status" className="text-small font-semibold">
+                  {directInvoice.number}
+                  {directInvoice.customer && " · " + directInvoice.customer.name}
+                </p>
+              ) : !matches ? (
+                !error && <LoadingSkeleton label="Searching invoices" variant="form" rows={1} />
+              ) : matches.length === 0 ? (
+                <p role="status">No matching invoice found.</p>
+              ) : (
+                <label className="block text-small font-semibold">
+                  Invoice <RequiredMark />
+                  <select
+                    className={selectStyle}
+                    required
+                    value={saleId}
+                    onChange={(event) => selectInvoice(event.target.value)}
+                  >
+                    <option value="">Select invoice</option>
+                    {matches.map((invoice) => (
+                      <option key={invoice.id} value={invoice.id}>
+                        {invoice.number} · {invoice.customer?.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {saleId && lines === undefined && !error && (
                 <LoadingSkeleton label="Loading invoice lines" variant="form" rows={2} />
               )}

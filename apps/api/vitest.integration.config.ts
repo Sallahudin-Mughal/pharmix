@@ -1,11 +1,7 @@
 import swc from "unplugin-swc";
 import { defineConfig } from "vitest/config";
 
-/**
- * Integration tests boot the real Nest application against a real Postgres
- * cluster (port 5433 locally, the CI service in Actions). They need SWC because
- * Nest dependency injection relies on decorator metadata that esbuild drops.
- */
+// Exercise the Next.js request handler and real PostgreSQL through Supertest.
 export default defineConfig({
   plugins: [swc.vite({ tsconfigFile: "./tsconfig.json" })],
   test: {

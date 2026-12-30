@@ -1,14 +1,12 @@
+import { TestApp } from "./next-app";
+import { ConfigService } from "../next/common/runtime";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
-import { Test } from "@nestjs/testing";
-import type { INestApplication } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import request from "supertest";
 import { beforeAll, afterAll, it, expect } from "vitest";
-import { AppModule } from "../src/app.module";
-import { PrismaService } from "../src/prisma/prisma.service";
+import { PrismaService } from "../next/prisma/prisma.service";
 
-let app: INestApplication;
+let app: TestApp;
 let db: PrismaService;
 const tenants: string[] = [];
 let owner: PrismaClient | undefined;
@@ -50,8 +48,7 @@ const item = {
 };
 
 beforeAll(async () => {
-  const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  app = module.createNestApplication({ logger: false });
+  app = new TestApp();
   const host = new URL(app.get(ConfigService).getOrThrow<string>("DATABASE_URL")).hostname;
   if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) throw Error("Local database required");
   await app.init();

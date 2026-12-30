@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceSkeleton } from "./workspace-skeleton";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BrandLink } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,7 @@ const BookIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 import { cn } from "@/lib/cn";
+import { purchaseTabFromQuery, purchaseTabHref, purchasingPath } from "../purchasing/navigation";
 import { useSession } from "./session";
 import { initials, ROLE_LABEL } from "./staff";
 
@@ -92,7 +93,7 @@ const NAV: NavItem[] = [
     permission: "pricing.manage",
   },
   {
-    href: "/app/purchasing",
+    href: purchasingPath,
     label: "Purchasing",
     description: "Suppliers, orders and receipts",
     Icon: LedgerIcon,
@@ -347,6 +348,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               const group =
                 href === "/app" ? "Workspace" : href === "/app/branches" ? "Management" : "";
               const active = href === "/app" ? pathname === "/app" : pathname.startsWith(href);
+              const purchasing = href === purchasingPath;
               return (
                 <li key={href}>
                   {group && (
@@ -365,7 +367,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     onClick={() => setDrawer(false)}
                     aria-label={label}
                     title={collapsed ? label : description}
-                    aria-current={active ? "page" : undefined}
+                    aria-current={active && !purchasing ? "page" : undefined}
                     className={cn(
                       "flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 transition duration-fast ease-soft",
                       collapsed && "lg:justify-center lg:px-0 lg:py-3",
@@ -379,6 +381,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <span className="block text-small font-semibold">{label}</span>
                     </span>
                   </Link>
+                  {purchasing && (
+                    <Suspense fallback={null}>
+                      <PurchasingSubnav
+                        active={active}
+                        collapsed={collapsed}
+                        onNavigate={() => setDrawer(false)}
+                      />
+                    </Suspense>
+                  )}
                 </li>
               );
             })}
@@ -506,6 +517,46 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
     </div>
+  );
+}
+
+function PurchasingSubnav({
+  active,
+  collapsed,
+  onNavigate,
+}: {
+  active: boolean;
+  collapsed: boolean;
+  onNavigate: () => void;
+}) {
+  const tab = purchaseTabFromQuery(useSearchParams().get("tab"));
+
+  return (
+    <ul
+      aria-label="Purchasing shortcuts"
+      className={cn("ml-5 mt-1 space-y-1 border-l border-line-soft pl-2", collapsed && "lg:hidden")}
+    >
+      {(["New Purchase", "Purchase History"] as const).map((label) => {
+        const selected = active && tab === label;
+        return (
+          <li key={label}>
+            <Link
+              href={purchaseTabHref(label)}
+              onClick={onNavigate}
+              aria-current={selected ? "page" : undefined}
+              className={cn(
+                "flex min-h-9 items-center rounded-md px-3 py-1.5 text-small transition-colors",
+                selected
+                  ? "bg-cobalt-50 text-cobalt-700"
+                  : "text-charcoal-600 hover:bg-ivory-100 hover:text-charcoal-900",
+              )}
+            >
+              {label}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

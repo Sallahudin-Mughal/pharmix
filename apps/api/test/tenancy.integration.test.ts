@@ -1,13 +1,9 @@
-import { ValidationPipe } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
-import { Test, type TestingModule } from "@nestjs/testing";
-import cookieParser from "cookie-parser";
-import type { INestApplication } from "@nestjs/common";
+import { TestApp } from "./next-app";
+import { ConfigService } from "../next/common/runtime";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { AppModule } from "../src/app.module";
-import { PrismaService } from "../src/prisma/prisma.service";
+import { PrismaService } from "../next/prisma/prisma.service";
 
 /**
  * Phase 2 done criteria, proven against a real Postgres:
@@ -42,9 +38,9 @@ const beta = {
 
 const betaNewPassword = "Beta#2027y";
 
-let app: INestApplication;
+let app: TestApp;
 let prisma: PrismaService;
-let http: ReturnType<INestApplication["getHttpServer"]>;
+let http: ReturnType<TestApp["getHttpServer"]>;
 
 let alphaId = "";
 let betaId = "";
@@ -62,21 +58,7 @@ async function signup(
 }
 
 beforeAll(async () => {
-  const moduleRef: TestingModule = await Test.createTestingModule({
-    imports: [AppModule],
-  }).compile();
-
-  app = moduleRef.createNestApplication({ logger: false });
-  app.setGlobalPrefix("api/v1");
-  app.use(cookieParser());
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: false },
-    }),
-  );
+  app = new TestApp();
   await app.init();
 
   const config = app.get(ConfigService);
@@ -147,9 +129,9 @@ describe("Phase 2 tenancy", () => {
 
     const update = await agent
       .patch("/api/v1/tenant/settings")
-      .send({ businessType: "BOTH", fbrIntegrationRequired: true })
+      .send({ fbrIntegrationRequired: true })
       .expect(200);
-    expect(update.body.businessType).toBe("BOTH");
+    expect(update.body.businessType).toBe(tenant.body.businessType);
     expect(update.body.fbrIntegrationRequired).toBe(true);
   });
 

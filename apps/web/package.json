@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --port 3000",
-    "build": "next build",
-    "start": "next start --port 3000",
+    "dev": "pnpm run prepare:server && next dev --port 3000",
+    "build": "pnpm run prepare:server && next build",
+    "start": "next start",
     "lint": "eslint \"src/**/*.{ts,tsx}\" --config ../../eslint.config.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepare:server": "pnpm --filter @pharmix/shared build && pnpm --filter @pharmix/api db:generate"
   },
   "dependencies": {
     "@astryxdesign/cli": "0.7.26",
@@ -23,7 +24,9 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "read-excel-file": "5.8.8",
-    "sweetalert2": "11"
+    "sweetalert2": "11",
+    "@prisma/client": "^6.2.1",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "^22.10.7",

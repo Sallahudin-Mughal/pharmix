@@ -75,6 +75,9 @@ importers:
       cookie-parser:
         specifier: ^1.4.7
         version: 1.4.7
+      jsonwebtoken:
+        specifier: 9.0.3
+        version: 9.0.3
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -106,6 +109,9 @@ importers:
       '@types/express':
         specifier: ^5.0.0
         version: 5.0.6
+      '@types/jsonwebtoken':
+        specifier: 9.0.10
+        version: 9.0.10
       '@types/node':
         specifier: ^22.10.7
         version: 22.20.8
@@ -154,6 +160,9 @@ importers:
       '@pharmix/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@prisma/client':
+        specifier: ^6.2.1
+        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
       '@stylexjs/stylex':
         specifier: ^0.19.0
         version: 0.19.2
@@ -178,6 +187,9 @@ importers:
       read-excel-file:
         specifier: 5.8.8
         version: 5.8.8
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@22.20.8)
       sweetalert2:
         specifier: '11'
         version: 11.26.26

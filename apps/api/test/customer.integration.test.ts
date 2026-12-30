@@ -1,13 +1,11 @@
+import { TestApp } from "./next-app";
+import { ConfigService } from "../next/common/runtime";
 import { randomUUID } from "node:crypto";
 
-import { Test } from "@nestjs/testing";
-import type { INestApplication } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import request from "supertest";
 import { beforeAll, afterAll, describe, it, expect } from "vitest";
 
-import { AppModule } from "../src/app.module";
-import { PrismaService } from "../src/prisma/prisma.service";
+import { PrismaService } from "../next/prisma/prisma.service";
 
 /**
  * Phase 13 done criteria, proven against a real Postgres:
@@ -21,7 +19,7 @@ import { PrismaService } from "../src/prisma/prisma.service";
  *  - customers and their credit stay inside the tenant under RLS.
  */
 
-let app: INestApplication;
+let app: TestApp;
 let db: PrismaService;
 const tenants: string[] = [];
 
@@ -43,8 +41,7 @@ const item = {
 };
 
 beforeAll(async () => {
-  const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  app = module.createNestApplication({ logger: false });
+  app = new TestApp();
   const host = new URL(app.get(ConfigService).getOrThrow<string>("DATABASE_URL")).hostname;
   if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) throw Error("Local database required");
   await app.init();
@@ -972,6 +969,7 @@ describe("Phase 13 customers and credit control", () => {
       .send({
         email: cashierEmail,
         fullName: "Counter Cashier",
+        phone: "03001234567",
         role: "CASHIER",
         branchIds: [branch],
       })

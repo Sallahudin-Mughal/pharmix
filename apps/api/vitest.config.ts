@@ -1,13 +1,9 @@
 import { defineConfig } from "vitest/config";
 
-/**
- * Unit tests only: no DI, no database. Integration tests boot the real Nest
- * application and live in `test/` behind their own config
- * (`vitest.integration.config.ts`), because they need SWC decorator metadata.
- */
+// Database-free tests. PostgreSQL suites use vitest.integration.config.ts.
 export default defineConfig({
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "next/**/*.test.ts"],
     environment: "node",
   },
 });

@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { formatPKR } from "@pharmix/shared";
 import { Button } from "@/components/ui/button";
 import { EyeIcon, PrinterIcon } from "@/components/ui/icons";
@@ -19,6 +19,12 @@ import { SupplierLedger } from "./ledger";
 import { ChequeTable, PaymentForm, chequeStatus, usePaymentDay } from "./payments";
 import { GoodsReceiptsTable, OrderItemsTable, ReturnStockForm } from "./stock-tables";
 import { StockPurchaseReport } from "./stock-purchase-report";
+import {
+  purchaseTabFromQuery,
+  purchaseTabHref,
+  purchaseTabs,
+  type PurchaseTab,
+} from "./navigation";
 import {
   day,
   due,
@@ -42,25 +48,38 @@ const messages = {
   removeBatch: "Batch removed and supplier balance updated",
   voidReceipt: "Receipt removed and stock reversed",
 };
-const tabs = ["New Purchase", "Suppliers", "Purchase History", "Returns", "Payments"] as const;
-type Tab = (typeof tabs)[number] | "Ledger" | "Goods receipts";
+type Tab = PurchaseTab | "Ledger";
+
+export function RoutedPurchasing() {
+  const tab = purchaseTabFromQuery(useSearchParams().get("tab"));
+  return (
+    <Purchasing
+      initialTab={tab}
+      onTabChange={(next) => window.history.pushState(null, "", purchaseTabHref(next))}
+    />
+  );
+}
+
 export function Purchasing({
   initialTab = "New Purchase",
   onlyTab,
   initialSupplierId = "",
+  onTabChange,
 }: {
   initialTab?: Tab;
   onlyTab?: boolean;
   initialSupplierId?: string;
+  onTabChange?: (tab: PurchaseTab) => void;
 } = {}) {
   const { activeBranch } = useSession();
   return activeBranch ? (
     <Workspace
-      key={activeBranch.id + ":" + initialTab + ":" + initialSupplierId}
+      key={activeBranch.id + ":" + initialSupplierId}
       branchId={activeBranch.id}
-      initialTab={initialTab}
+      tab={initialTab}
       onlyTab={onlyTab}
       initialSupplierId={initialSupplierId}
+      onTabChange={onTabChange}
     />
   ) : (
     <p>Select an active branch to manage purchasing.</p>
@@ -68,14 +87,16 @@ export function Purchasing({
 }
 function Workspace({
   branchId,
-  initialTab,
+  tab,
   onlyTab,
   initialSupplierId,
+  onTabChange,
 }: {
   branchId: string;
-  initialTab: Tab;
+  tab: Tab;
   onlyTab?: boolean;
   initialSupplierId: string;
+  onTabChange?: (tab: PurchaseTab) => void;
 }) {
   const router = useRouter();
   const { tenant, activeBranch } = useSession();
@@ -84,7 +105,6 @@ function Workspace({
   const today = usePaymentDay();
   const [data, setData] = useState<Snapshot>();
   const [selected, select] = useState(initialSupplierId);
-  const [tab, setTab] = useState<Tab>(initialTab);
   const [editing, edit] = useState<Supplier | null>();
   const [order, setOrder] = useState<Order>();
   const [creating, create] = useState(false);
@@ -111,7 +131,7 @@ function Workspace({
     };
   }, [url, revision]);
   function open(next: Tab) {
-    if (!onlyTab) setTab(next);
+    if (next !== tab && next !== "Ledger") onTabChange?.(next);
     edit(undefined);
     setOrder(undefined);
     create(false);
@@ -296,7 +316,7 @@ function Workspace({
           )}
           {!onlyTab && (
             <nav className="flex flex-wrap gap-1" aria-label="Purchasing">
-              {tabs.map((name) => (
+              {purchaseTabs.map((name) => (
                 <Button
                   key={name}
                   size="sm"

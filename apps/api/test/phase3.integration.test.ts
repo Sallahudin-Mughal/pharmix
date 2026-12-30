@@ -1,13 +1,9 @@
-import { ValidationPipe } from "@nestjs/common";
-import type { INestApplication } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
-import { Test, type TestingModule } from "@nestjs/testing";
-import cookieParser from "cookie-parser";
+import { TestApp } from "./next-app";
+import { ConfigService } from "../next/common/runtime";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { AppModule } from "../src/app.module";
-import { PrismaService } from "../src/prisma/prisma.service";
+import { PrismaService } from "../next/prisma/prisma.service";
 
 /**
  * Phase 3 done criteria, proven against a real Postgres:
@@ -42,9 +38,9 @@ const otherOwner = {
   password: "Other3#2026x",
 };
 
-let app: INestApplication;
+let app: TestApp;
 let prisma: PrismaService;
-let http: ReturnType<INestApplication["getHttpServer"]>;
+let http: ReturnType<TestApp["getHttpServer"]>;
 
 let tenantId = "";
 let otherTenantId = "";
@@ -53,21 +49,7 @@ let mainBranchId = "";
 const agent = () => request.agent(http as never);
 
 beforeAll(async () => {
-  const moduleRef: TestingModule = await Test.createTestingModule({
-    imports: [AppModule],
-  }).compile();
-
-  app = moduleRef.createNestApplication({ logger: false });
-  app.setGlobalPrefix("api/v1");
-  app.use(cookieParser());
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: false },
-    }),
-  );
+  app = new TestApp();
   await app.init();
 
   const config = app.get(ConfigService);
@@ -151,6 +133,7 @@ describe("Phase 3 branches, roles and numbering", () => {
       .send({
         email: cashier.email,
         fullName: cashier.fullName,
+        phone: "03001234567",
         role: "CASHIER",
         branchIds: [mainBranchId],
       })
@@ -214,6 +197,7 @@ describe("Phase 3 branches, roles and numbering", () => {
         .send({
           email: `${name}-${suffix}@pharmix.test`,
           fullName: name,
+          phone: "03001234567",
           role: "CASHIER",
           branchIds: [mainBranchId],
         })

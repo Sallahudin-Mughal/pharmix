@@ -3,7 +3,7 @@
 Retail + wholesale pharmacy management. Modular monolith, multi-tenant (shared DB +
 `tenant_id` + PostgreSQL row-level security).
 
-**Stack:** Next.js 15 · TypeScript · Tailwind · NestJS 11 · PostgreSQL 17 · Prisma 6 ·
+**Stack:** Next.js 15 · TypeScript · Tailwind · PostgreSQL 17 · Prisma 6 ·
 pnpm workspaces + Turborepo.
 
 | Document                               | Purpose                                                  |
@@ -21,10 +21,11 @@ Follows the plan's _Suggested Folder Structure_:
 ```
 pharmix/
 ├── apps/
-│   ├── api/                        # NestJS
+│   ├── api/                        # Server code and database tooling
+│   │   ├── next/                   # Active API services, route table and request handler
 │   │   ├── prisma/                 # schema.prisma, migrations/, seed.ts, migrate.ts, rls/
 │   │   ├── uploads/                # private storage (gitignored, never served statically)
-│   │   └── src/
+│   │   └── src/                    # Legacy NestJS source retained for rollback
 │   │       ├── modules/
 │   │       │   └── health/         # GET /api/v1/health
 │   │       ├── common/
@@ -67,7 +68,7 @@ pnpm db:bootstrap
 # 3. run
 pnpm dev
 #   web: http://localhost:3000
-#   api: http://localhost:4000/api/v1/health
+#   api: http://localhost:3000/api/v1/health
 ```
 
 `db:bootstrap` creates the cluster on first run, then applies migrations, enables
@@ -118,7 +119,7 @@ server/port it just prepared; afterwards point `DATABASE_URL` and
 | Command                 | What it does                                                  |
 | ----------------------- | ------------------------------------------------------------- |
 | `pnpm dev`              | Web + API in watch mode                                       |
-| `pnpm build`            | Turborepo build (shared → api + web)                          |
+| `pnpm build`            | Single Next.js build including /api/v1                        |
 | `pnpm lint`             | ESLint 9 flat config, all packages                            |
 | `pnpm typecheck`        | `tsc --noEmit` everywhere                                     |
 | `pnpm test`             | Unit tests (money, JSON, hashing, slugs, tokens)              |
@@ -136,11 +137,27 @@ server/port it just prepared; afterwards point `DATABASE_URL` and
 
 For a new production database, run `pnpm db:deploy`, `pnpm db:rls`, and
 `pnpm db:seed` before starting the API. Set `NODE_ENV=production` for seeding
-to install role permissions without creating demo accounts. Set
-`NEXT_PUBLIC_API_URL` to the deployed API URL before building the web app.
+to install role permissions without creating demo accounts.
 For platform administrator access, follow [Platform setup](./PLATFORM-SETUP.md).
 
 ---
+
+## Single Next.js deployment
+
+Install the full workspace with pnpm 9.15.0 and Node.js 22. Build from the repository
+root with `pnpm build` and run `pnpm start`. The Next.js project is in `apps/web`.
+When using that as a host project root, include workspace files outside it.
+The build generates Prisma Client without migrating or seeding the database.
+The browser calls `/api/v1` on the same origin. No API proxy or separate NestJS
+process is required. The legacy Railway configuration still targets NestJS.
+
+Set server-side DATABASE_URL (existing runtime role), JWT_SECRET (preserve the
+old secret), WEB_ORIGIN and existing optional platform, plan and TTL settings.
+Keep deployment secrets private. Verify `/api/v1/health` and sign-in before cutover.
+Use persistent private storage at UPLOAD_DIR and UPLOAD_BACKUP_DIR and retain
+existing prescription files. The original backup timers, platform sessions and
+rate limits assume a long-running Node process. Ephemeral serverless instances
+do not guarantee that behavior.
 
 ## Phase 3 — branches, roles & document numbers
 
