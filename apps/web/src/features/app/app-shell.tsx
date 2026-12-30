@@ -13,6 +13,7 @@ import {
   ActivityIcon,
   HomeIcon,
   ArchiveIcon,
+  ChevronIcon,
   LedgerIcon,
   ArrowRightIcon,
   LayersIcon,
@@ -38,7 +39,12 @@ const BookIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 import { cn } from "@/lib/cn";
-import { purchaseTabFromQuery, purchaseTabHref, purchasingPath } from "../purchasing/navigation";
+import {
+  purchaseTabFromQuery,
+  purchaseTabHref,
+  purchaseTabs,
+  purchasingPath,
+} from "../purchasing/navigation";
 import { useSession } from "./session";
 import { initials, ROLE_LABEL } from "./staff";
 
@@ -179,6 +185,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [purchasingOpen, setPurchasingOpen] = useState(true);
+  const showPurchasing = purchasingOpen && (!collapsed || drawer);
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
 
@@ -349,6 +357,21 @@ export function AppShell({ children }: { children: ReactNode }) {
                 href === "/app" ? "Workspace" : href === "/app/branches" ? "Management" : "";
               const active = href === "/app" ? pathname === "/app" : pathname.startsWith(href);
               const purchasing = href === purchasingPath;
+              const itemClass = cn(
+                "flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 transition duration-fast ease-soft",
+                collapsed && "lg:justify-center lg:px-0 lg:py-3",
+                active
+                  ? "bg-cobalt-50 text-cobalt-700"
+                  : "text-charcoal-600 hover:bg-ivory-100 hover:text-charcoal-900",
+              );
+              const itemContent = (
+                <>
+                  <Icon className="size-[18px] shrink-0" />
+                  <span className={cn("min-w-0 whitespace-nowrap", collapsed && "lg:hidden")}>
+                    <span className="block text-small font-semibold">{label}</span>
+                  </span>
+                </>
+              );
               return (
                 <li key={href}>
                   {group && (
@@ -362,33 +385,48 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {group}
                     </p>
                   )}
-                  <Link
-                    href={href}
-                    onClick={() => setDrawer(false)}
-                    aria-label={label}
-                    title={collapsed ? label : description}
-                    aria-current={active && !purchasing ? "page" : undefined}
-                    className={cn(
-                      "flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 transition duration-fast ease-soft",
-                      collapsed && "lg:justify-center lg:px-0 lg:py-3",
-                      active
-                        ? "bg-cobalt-50 text-cobalt-700"
-                        : "text-charcoal-600 hover:bg-ivory-100 hover:text-charcoal-900",
-                    )}
-                  >
-                    <Icon className="size-[18px] shrink-0" />
-                    <span className={cn("min-w-0 whitespace-nowrap", collapsed && "lg:hidden")}>
-                      <span className="block text-small font-semibold">{label}</span>
-                    </span>
-                  </Link>
-                  {purchasing && (
-                    <Suspense fallback={null}>
-                      <PurchasingSubnav
-                        active={active}
-                        collapsed={collapsed}
-                        onNavigate={() => setDrawer(false)}
-                      />
-                    </Suspense>
+                  {purchasing ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={label}
+                        aria-expanded={showPurchasing}
+                        aria-controls="workspace-purchasing-sections"
+                        title={collapsed ? label : description}
+                        className={cn(itemClass, "w-full text-left")}
+                        onClick={() => {
+                          if (collapsed && !drawer) setCollapsed(false);
+                          setPurchasingOpen(!showPurchasing);
+                        }}
+                      >
+                        {itemContent}
+                        <ChevronIcon
+                          className={cn(
+                            "ml-auto size-4 shrink-0 motion-safe:transition-transform",
+                            showPurchasing && "rotate-90",
+                            collapsed && "lg:hidden",
+                          )}
+                        />
+                      </button>
+                      <Suspense fallback={null}>
+                        <PurchasingSubnav
+                          active={active}
+                          open={showPurchasing}
+                          onNavigate={() => setDrawer(false)}
+                        />
+                      </Suspense>
+                    </>
+                  ) : (
+                    <Link
+                      href={href}
+                      onClick={() => setDrawer(false)}
+                      aria-label={label}
+                      title={collapsed ? label : description}
+                      aria-current={active ? "page" : undefined}
+                      className={itemClass}
+                    >
+                      {itemContent}
+                    </Link>
                   )}
                 </li>
               );
@@ -522,21 +560,23 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function PurchasingSubnav({
   active,
-  collapsed,
+  open,
   onNavigate,
 }: {
   active: boolean;
-  collapsed: boolean;
+  open: boolean;
   onNavigate: () => void;
 }) {
   const tab = purchaseTabFromQuery(useSearchParams().get("tab"));
 
   return (
     <ul
-      aria-label="Purchasing shortcuts"
-      className={cn("ml-5 mt-1 space-y-1 border-l border-line-soft pl-2", collapsed && "lg:hidden")}
+      id="workspace-purchasing-sections"
+      aria-label="Purchasing sections"
+      hidden={!open}
+      className="ml-5 mt-1 space-y-1 border-l border-line-soft pl-2"
     >
-      {(["New Purchase", "Purchase History"] as const).map((label) => {
+      {purchaseTabs.map((label) => {
         const selected = active && tab === label;
         return (
           <li key={label}>

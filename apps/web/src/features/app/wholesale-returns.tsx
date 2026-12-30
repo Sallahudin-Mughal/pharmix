@@ -86,7 +86,7 @@ export function WholesaleReturns({
 
   useEffect(() => {
     let live = true;
-    request<Data>(path + "/returns?q=" + encodeURIComponent(term))
+    request<Data>(path + "/returns?q=" + encodeURIComponent(term), { timeoutMs: 35000 })
       .then((result) => {
         if (live) setData({ ...result, searchTerm: term });
       })

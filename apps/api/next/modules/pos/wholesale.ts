@@ -168,7 +168,7 @@ export class WholesaleController {
   private run<T>(
     branch: string,
     work: (tx: Tx, scope: Scope, fbrRequired: boolean, wholesaleOnly: boolean) => Promise<T>,
-    operation?: "quote" | "checkout" | "invoice change",
+    operation?: "quote" | "checkout" | "invoice change" | "load returns",
   ) {
     const { tenantId, userId, role } = this.context.require();
     const branchId = parse(id, branch);
@@ -214,7 +214,9 @@ export class WholesaleController {
           throw new ServiceUnavailableException(
             operation === "quote"
               ? "Invoice preview took too long to calculate. Select Retry calculation."
-              : "The invoice update could not finish. Try again.",
+              : operation === "load returns"
+                ? "Wholesale returns took too long to load. Try again."
+                : "The invoice update could not finish. Try again.",
           );
         }
         throw cause;
@@ -316,7 +318,7 @@ export class WholesaleController {
 
   returns(branch: string, term?: string) {
     const q = parse(z.string().trim().max(100).optional(), term);
-    return this.run(branch, async (tx, { tenantId, branchId }) => ({
+    const load = async (tx: Tx, { tenantId, branchId }: Scope) => ({
       invoices: await tx.sale.findMany({
         where: {
           tenantId,
@@ -367,7 +369,8 @@ export class WholesaleController {
         },
       }),
       canManageClaims: this.permissions.has(this.context.require().role, "purchase.manage"),
-    }));
+    });
+    return this.run(branch, load, "load returns");
   }
 
   returnLines(branch: string, sale: string) {

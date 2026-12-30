@@ -19,12 +19,7 @@ import { SupplierLedger } from "./ledger";
 import { ChequeTable, PaymentForm, chequeStatus, usePaymentDay } from "./payments";
 import { GoodsReceiptsTable, OrderItemsTable, ReturnStockForm } from "./stock-tables";
 import { StockPurchaseReport } from "./stock-purchase-report";
-import {
-  purchaseTabFromQuery,
-  purchaseTabHref,
-  purchaseTabs,
-  type PurchaseTab,
-} from "./navigation";
+import { purchaseTabFromQuery, purchaseTabHref, type PurchaseTab } from "./navigation";
 import {
   day,
   due,
@@ -224,13 +219,7 @@ function Workspace({
     <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-h1 font-extrabold">
-            {onlyTab && tab === "Ledger"
-              ? "Ledger"
-              : onlyTab && tab === "Goods receipts"
-                ? "Stocks"
-                : "Purchasing"}
-          </h1>
+          <h1 className="text-h1 font-extrabold">{onlyTab && receive ? "Stocks" : tab}</h1>
           <p className="text-small text-charcoal-600">
             {activeBranch?.name} · {activeBranch?.code}
           </p>
@@ -314,22 +303,6 @@ function Workspace({
               </div>
             </section>
           )}
-          {!onlyTab && (
-            <nav className="flex flex-wrap gap-1" aria-label="Purchasing">
-              {purchaseTabs.map((name) => (
-                <Button
-                  key={name}
-                  size="sm"
-                  disabled={!supplier && (name === "Returns" || name === "Payments")}
-                  aria-pressed={name === tab}
-                  variant={name === tab ? "secondary" : "ghost"}
-                  onClick={() => open(name)}
-                >
-                  {name}
-                </Button>
-              ))}
-            </nav>
-          )}
           <section className="surface min-w-0 space-y-5 p-5 sm:p-6">
             {tab === "Purchase History" && (
               <StockPurchaseReport
@@ -339,9 +312,13 @@ function Workspace({
                 wholesale={wholesale}
               />
             )}
-            {tab === "New Purchase" && !supplier && (
+            {!supplier && (tab === "New Purchase" || tab === "Returns" || tab === "Payments") && (
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-small">Add a supplier to create a purchase order.</p>
+                <p className="text-small">
+                  {tab === "New Purchase"
+                    ? "Add a supplier to create a purchase order."
+                    : "Add a supplier before posting a return or recording a payment."}
+                </p>
                 <Button onClick={() => open("Suppliers")}>Go to Suppliers</Button>
               </div>
             )}
