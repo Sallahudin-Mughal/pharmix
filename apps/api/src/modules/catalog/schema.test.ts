@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { medicine, rule } from "./schema";
-it("requires a tax category and exact PKR price", () => {
+it("accepts an optional tax category and validates PKR prices", () => {
   const data = {
     brand: "Sample",
     generic: "Test",
@@ -11,8 +11,10 @@ it("requires a tax category and exact PKR price", () => {
     unit: "Bottle",
     price: "12.50",
   };
-  expect(medicine.safeParse(data).success).toBe(false);
+  expect(medicine.safeParse(data).success).toBe(true);
+  expect(medicine.safeParse({ ...data, taxCategory: null }).success).toBe(true);
   expect(medicine.safeParse({ ...data, taxCategory: "Test" }).success).toBe(true);
+  expect(medicine.safeParse({ ...data, taxCategory: " " }).success).toBe(false);
   expect(medicine.safeParse({ ...data, taxCategory: "Test", price: "12.501" }).success).toBe(false);
   expect(medicine.safeParse({ ...data, taxCategory: "Test", buyingPrice: "0" }).success).toBe(true);
   for (const buyingPrice of ["-1", "12.501"]) {
