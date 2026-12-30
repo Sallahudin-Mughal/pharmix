@@ -26,6 +26,39 @@ export async function initialize(s = createServices()) {
   s.prescriptionFiles.onModuleInit();
   return s;
 }
+// Only fixed categories may leave the server. Driver messages can contain credentials.
+export function startupCode(error: unknown) {
+  if (!(error instanceof Error)) return "API_STARTUP_FAILED";
+  if (error.message.startsWith("Invalid environment configuration:")) {
+    if (error.message.includes(" - JWT_SECRET:")) return "CONFIG_JWT_INVALID";
+    if (error.message.includes(" - DATABASE_URL:")) return "CONFIG_DATABASE_INVALID";
+    return "CONFIG_INVALID";
+  }
+  if (error.message.startsWith("DATABASE_URL and MIGRATION_DATABASE_URL must differ"))
+    return "CONFIG_DATABASE_ROLE_CONFLICT";
+  const driver = error as Error & { errorCode?: string; code?: string };
+  switch (driver.errorCode ?? driver.code) {
+    case "P1000":
+      return "DB_AUTH_FAILED";
+    case "P1001":
+    case "P1002":
+    case "P1017":
+      return "DB_UNAVAILABLE";
+    case "P1010":
+      return "DB_ACCESS_DENIED";
+    case "P1011":
+      return "DB_TLS_FAILED";
+    case "P1013":
+      return "CONFIG_DATABASE_INVALID";
+    case "P2024":
+    case "P2037":
+      return "DB_CONNECTION_LIMIT";
+  }
+  if (/query engine|libquery_engine|prisma client did not initialize/i.test(error.message))
+    return "DB_ENGINE_UNAVAILABLE";
+  return "API_STARTUP_FAILED";
+}
+
 function services() {
   return (startup ??= initialize().catch((error) => {
     startup = undefined;
@@ -189,9 +222,11 @@ export async function handle(
     return new Response(null, { status: 204, headers });
   }
   let result: Response;
+  let active = provided;
   try {
+    active ??= await services();
     result = await dispatch(
-      provided ?? (await services()),
+      active,
       req,
       segments,
       { cookies, ip, headers: Object.fromEntries(req.headers) },
@@ -200,10 +235,12 @@ export async function handle(
   } catch (error) {
     const known = error instanceof HttpException;
     const status = known ? error.status : 500;
-    if (status >= 500) logger.error("request failed", { requestId, path }, error);
+    const startup = active ? undefined : startupCode(error);
+    if (status >= 500) logger.error("request failed", { requestId, path, startup }, error);
     result = Response.json(
       {
         statusCode: status,
+        ...(startup && path === "/api/v1/health" ? { diagnostic: startup } : {}),
         code: known ? error.name : "INTERNAL_ERROR",
         message: known ? error.detail : "Internal server error",
         requestId,

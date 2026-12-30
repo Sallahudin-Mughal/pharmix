@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { JwtService as LegacyJwt } from "@nestjs/jwt";
 import { createServices, type Services } from "./routes";
-import { handle } from "./handler";
+import { handle, startupCode } from "./handler";
 import { JsonLogger } from "./common/logger/json.logger";
 
 describe("Next.js /api/v1 compatibility", () => {
@@ -92,4 +92,35 @@ describe("Next.js /api/v1 compatibility", () => {
       ),
     ).toMatchObject(claims);
   });
+});
+
+it("limits startup diagnostics to health and never includes secret values", async () => {
+  vi.stubEnv("JWT_SECRET", "short-test-value");
+  vi.stubEnv("DATABASE_URL", "postgresql://localhost:1/offline");
+  vi.spyOn(JsonLogger.prototype, "error").mockImplementation(() => {});
+  try {
+    for (const path of ["health", "auth/login"]) {
+      const response = await handle(
+        new Request("http://localhost/api/v1/" + path, {
+          method: path === "health" ? "GET" : "POST",
+        }),
+        path.split("/"),
+        {},
+        "127.0.0.1",
+      );
+      expect(response.status).toBe(500);
+      const result = await response.json();
+      expect(result.diagnostic).toBe(path === "health" ? "CONFIG_JWT_INVALID" : undefined);
+      expect(JSON.stringify(result)).not.toContain("short-test-value");
+    }
+    expect(startupCode(Object.assign(new Error("private"), { errorCode: "P1001" }))).toBe(
+      "DB_UNAVAILABLE",
+    );
+    expect(startupCode(new Error("Could not locate the Query Engine"))).toBe(
+      "DB_ENGINE_UNAVAILABLE",
+    );
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  }
 });
