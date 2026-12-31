@@ -35,6 +35,13 @@ export class MemberController {
     return this.members.invite(dto, { ip: request.ip, origin: request.headers.origin });
   }
 
+  @RequirePermissions("member.invite")
+  @Post(":id/invite-link")
+  @Header("Cache-Control", "no-store")
+  async renewInvite(@Param("id", ParseUUIDPipe) id: string, @Req() request: Request) {
+    return this.members.renewInvite(id, { ip: request.ip, origin: request.headers.origin });
+  }
+
   @RequirePermissions("member.manage")
   @Patch(":id")
   async update(

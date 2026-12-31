@@ -85,18 +85,8 @@ export class MemberService {
     }
 
     const invite = this.tokens.createInviteToken(tenantId);
-    const configuredOrigin = this.config
-      .get<string>("WEB_ORIGIN", "http://localhost:3000")
-      .split(",")[0]
-      .trim();
     const development = this.config.get<string>("NODE_ENV") !== "production";
-    const origin =
-      development && meta.origin && /^http:\/\/localhost:(3000|3001)$/.test(meta.origin)
-        ? meta.origin
-        : configuredOrigin;
-    const link = new URL("/accept-invite", origin);
-    link.searchParams.set("token", invite.token);
-    const inviteUrl = link.toString();
+    const inviteUrl = this.inviteLink(invite.token, meta);
 
     // Invited users cannot sign in until they accept; this hash is never shown.
     const lockedPassword = hashPassword(randomBytes(32).toString("hex"));
@@ -187,6 +177,60 @@ export class MemberService {
       inviteUrl,
       ...(development ? { devToken: invite.token } : {}),
     };
+  }
+
+  async renewInvite(userId: string, meta: MemberMeta) {
+    const { tenantId, userId: actorUserId, role } = this.context.require();
+    const invite = this.tokens.createInviteToken(tenantId);
+    const inviteUrl = this.inviteLink(invite.token, meta);
+    await this.prisma.withTenant(tenantId, async (tx) => {
+      const [member] = await tx.$queryRaw<{ role: UserRole }[]>`
+        SELECT role FROM users
+        WHERE id = ${userId}::uuid AND tenant_id = ${tenantId}::uuid AND status = 'INVITED'
+        FOR UPDATE
+      `;
+      if (!member) throw new NotFoundException("Pending invitation not found");
+      if (
+        member.role === UserRole.SUPER_ADMIN ||
+        (member.role === UserRole.OWNER && role !== UserRole.OWNER)
+      ) {
+        throw new ForbiddenException("You cannot renew this invitation");
+      }
+      await tx.userInvite.deleteMany({ where: { tenantId, userId, acceptedAt: null } });
+      await tx.userInvite.create({
+        data: { tenantId, userId, tokenHash: invite.hash, expiresAt: invite.expiresAt },
+      });
+      await this.audit.record(tx, {
+        tenantId,
+        actorUserId,
+        action: "USER_INVITE_RENEWED",
+        entityType: "user",
+        entityId: userId,
+        ip: meta.ip,
+      });
+    });
+
+    return { inviteUrl };
+  }
+
+  private inviteLink(token: string, meta: MemberMeta) {
+    const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    const development = this.config.get<string>("NODE_ENV") !== "production";
+    const configuredOrigin = this.config
+      .get<string>("WEB_ORIGIN", "http://localhost:3000")
+      .split(",")[0]
+      .trim();
+    const publicOrigin =
+      !development && !process.env.WEB_ORIGIN?.trim() && productionHost
+        ? `https://${productionHost}`
+        : configuredOrigin;
+    const origin =
+      development && meta.origin && /^http:\/\/localhost:(3000|3001)$/.test(meta.origin)
+        ? meta.origin
+        : publicOrigin;
+    const link = new URL("/accept-invite", origin);
+    link.searchParams.set("token", token);
+    return link.toString();
   }
 
   async update(id: string, dto: UpdateMemberDto, meta: MemberMeta) {

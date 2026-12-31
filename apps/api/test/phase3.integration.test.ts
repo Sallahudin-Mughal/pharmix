@@ -144,10 +144,23 @@ describe("Phase 3 branches, roles and numbering", () => {
     expect(inviteUrl.pathname).toBe("/accept-invite");
     expect(inviteUrl.searchParams.get("token")).toBe(invited.body.devToken);
 
+    const renewPath = `/api/v1/tenant/members/${invited.body.member.id}/invite-link`;
+    const renewed = await ownerAgent.post(renewPath).expect(201);
+    const renewedUrl = new URL(renewed.body.inviteUrl);
+    const token = renewedUrl.searchParams.get("token");
+    expect(renewedUrl.pathname).toBe("/accept-invite");
+    expect(token).toMatch(/^i1\./);
+    expect(token).not.toBe(invited.body.devToken);
+
     await request(http as never)
       .post("/api/v1/auth/accept-invite")
       .send({ token: invited.body.devToken, password: cashier.password })
+      .expect(400);
+    await request(http as never)
+      .post("/api/v1/auth/accept-invite")
+      .send({ token, password: cashier.password })
       .expect(200);
+    await ownerAgent.post(renewPath).expect(404);
   });
 
   it("shows a cashier only permitted screens and one branch", async () => {

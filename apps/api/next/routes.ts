@@ -457,6 +457,12 @@ export function createServices() {
       run: ({ body, request }) => memberController.invite(dto(InviteMemberDto, body), request),
     },
     {
+      method: "POST",
+      path: "tenant/members/:id/invite-link",
+      permissions: ["member.invite"],
+      run: ({ params, request }) => memberController.renewInvite(uuid(params.id), request),
+    },
+    {
       method: "PATCH",
       path: "tenant/members/:id",
       permissions: ["member.manage"],

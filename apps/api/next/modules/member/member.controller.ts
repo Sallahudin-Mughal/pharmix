@@ -14,6 +14,10 @@ export class MemberController {
     return this.members.invite(dto, { ip: request.ip, origin: request.headers.origin });
   }
 
+  async renewInvite(id: string, request: Request) {
+    return this.members.renewInvite(id, { ip: request.ip, origin: request.headers.origin });
+  }
+
   async update(id: string, dto: UpdateMemberDto, request: Request) {
     return this.members.update(id, dto, {
       ip: request.ip,

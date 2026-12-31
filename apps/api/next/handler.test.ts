@@ -32,8 +32,15 @@ describe("Next.js /api/v1 compatibility", () => {
     );
   }
   it("keeps the original public boundary and protects every other endpoint", async () => {
-    expect(s.routes.length).toBe(91);
-    expect(new Set(s.routes.map((r) => r.method + " " + r.path)).size).toBe(91);
+    expect(s.routes).toHaveLength(92);
+    expect(new Set(s.routes.map((r) => r.method + " " + r.path)).size).toBe(s.routes.length);
+    expect(s.routes).toContainEqual(
+      expect.objectContaining({
+        method: "POST",
+        path: "tenant/members/:id/invite-link",
+        permissions: ["member.invite"],
+      }),
+    );
     expect(
       s.routes
         .filter((r) => r.public)

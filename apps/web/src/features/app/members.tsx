@@ -2,7 +2,7 @@
 
 import { success } from "@/lib/notifications";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -93,7 +93,10 @@ function formatDate(value: string | null): string {
 }
 
 type MemberRow = Member & Record<string, unknown>;
-type StaffDialog = { kind: "invite" } | { kind: "edit" | "delete"; member: Member };
+type StaffDialog =
+  | { kind: "invite" }
+  | { kind: "edit" | "delete"; member: Member }
+  | { kind: "link"; name: string; url: string };
 type BranchOption = { id: string; code: string; name: string };
 type RoleOption = { label: string; value: UserRole };
 
@@ -108,6 +111,7 @@ export function Members() {
   const search = useLocalSearch();
   const [status, setStatus] = useState("all");
   const [dialog, setDialog] = useState<StaffDialog | null>(null);
+  const [copying, setCopying] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -140,6 +144,27 @@ export function Members() {
     success(message);
     void load();
   };
+  const canCopyInvite = (member: Member) =>
+    canInvite && member.status === "INVITED" && (member.role !== "OWNER" || isOwner);
+
+  async function copyInvite(member: Member) {
+    if (copying) return;
+    setCopying(true);
+    setError(null);
+    try {
+      const { inviteUrl } = await memberApi.renewInvite(member.id);
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        success("New invitation link copied.");
+      } catch {
+        setDialog({ kind: "link", name: member.fullName, url: inviteUrl });
+      }
+    } catch (caught) {
+      setError(messageOf(caught, "Could not create a new invitation link."));
+    } finally {
+      setCopying(false);
+    }
+  }
 
   const rows: MemberRow[] = (members ?? [])
     .filter(
@@ -220,24 +245,38 @@ export function Members() {
     },
   ];
 
-  if (canManage) {
+  if (canManage || canInvite) {
     columns.push({
       key: "actions",
       header: "Actions",
-      width: pixel(108),
+      width: pixel(canManage && canInvite ? 160 : canManage ? 108 : 72),
       renderCell: (member) =>
         member.id !== user?.id && member.role !== "SUPER_ADMIN" ? (
           <HStack gap={1} wrap="nowrap">
-            <button
-              type="button"
-              aria-label={`Edit ${member.fullName}`}
-              title="Edit staff"
-              className={`${iconButtonClass} bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-100`}
-              onClick={() => setDialog({ kind: "edit", member })}
-            >
-              <PencilIcon />
-            </button>
-            {member.role !== "OWNER" && (
+            {canCopyInvite(member) && (
+              <button
+                type="button"
+                disabled={copying}
+                aria-label={`Copy new invitation link for ${member.fullName}`}
+                title="Copy a new link and invalidate the previous invitation link"
+                className={`${iconButtonClass} bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-100 disabled:opacity-50`}
+                onClick={() => void copyInvite(member)}
+              >
+                <CopyIcon width={24} height={24} />
+              </button>
+            )}
+            {canManage && (
+              <button
+                type="button"
+                aria-label={`Edit ${member.fullName}`}
+                title="Edit staff"
+                className={`${iconButtonClass} bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-100`}
+                onClick={() => setDialog({ kind: "edit", member })}
+              >
+                <PencilIcon />
+              </button>
+            )}
+            {canManage && member.role !== "OWNER" && (
               <button
                 type="button"
                 aria-label={`Delete ${member.fullName}`}
@@ -386,6 +425,11 @@ export function Members() {
             onSaved={staffChanged}
           />
         )}
+        {canInvite && dialog?.kind === "link" && (
+          <Panel title="New invitation link" close={closeDialog}>
+            <InvitationLink inviteUrl={dialog.url} fullName={dialog.name} />
+          </Panel>
+        )}
         {canManage && dialog?.kind === "edit" && (
           <StaffForm
             member={dialog.member}
@@ -400,6 +444,62 @@ export function Members() {
         )}
       </VStack>
     </Theme>
+  );
+}
+
+function InvitationLink({ inviteUrl, fullName }: { inviteUrl: string; fullName: string }) {
+  const fieldId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [feedback, setFeedback] = useState("");
+
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setFeedback("Link copied.");
+    } catch {
+      input.current?.focus();
+      input.current?.select();
+      setFeedback("Link selected. Use your device's Copy command.");
+    }
+  }
+
+  return (
+    <Card variant="blue" padding={4}>
+      <VStack gap={3}>
+        <Text as="p" type="supporting">
+          Share this single-use link with {fullName} so they can set their password.
+        </Text>
+        <label htmlFor={fieldId} className="text-small font-semibold">
+          Invitation link
+        </label>
+        <section className="flex items-center gap-2">
+          <input
+            ref={input}
+            id={fieldId}
+            value={inviteUrl}
+            readOnly
+            onFocus={(event) => event.currentTarget.select()}
+            className="h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-white px-3 text-small focus-visible:outline focus-visible:outline-2 focus-visible:outline-cobalt-500"
+          />
+          <button
+            type="button"
+            aria-label="Copy invitation link"
+            title="Copy invitation link"
+            className={`${iconButtonClass} bg-cobalt-600 text-white [@media(hover:hover)]:hover:bg-cobalt-700`}
+            onClick={() => void copyLink()}
+          >
+            <CopyIcon width={18} height={18} strokeWidth={2} />
+          </button>
+        </section>
+        <output className="text-small font-medium" aria-live="polite">
+          {feedback}
+        </output>
+      </VStack>
+    </Card>
   );
 }
 
@@ -441,8 +541,6 @@ function StaffForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
-  const [copyFeedback, setCopyFeedback] = useState("");
-  const linkInput = useRef<HTMLInputElement>(null);
 
   const defaultBranches = member?.branchAccess?.length
     ? member.branchAccess.map(({ branch }) => branch.id)
@@ -455,10 +553,6 @@ function StaffForm({
     !fullName.trim() ||
     (!member && (!email.trim() || !phone.trim())) ||
     (needsBranches && selectedBranches.length === 0);
-
-  useEffect(() => {
-    if (inviteUrl) linkInput.current?.focus();
-  }, [inviteUrl]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -495,18 +589,6 @@ function StaffForm({
     }
   }
 
-  async function copyLink() {
-    if (!inviteUrl) return;
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
-      setCopyFeedback("Link copied.");
-    } catch {
-      linkInput.current?.focus();
-      linkInput.current?.select();
-      setCopyFeedback("Link selected. Use your device’s Copy command.");
-    }
-  }
-
   return (
     <InternationalizationProvider locale="en" overrides={{ en: { "@astryx.field.required": "" } }}>
       <Panel
@@ -515,38 +597,7 @@ function StaffForm({
         busy={busy}
       >
         {inviteUrl ? (
-          <Card variant="blue" padding={4}>
-            <VStack gap={3}>
-              <Text as="p" type="supporting">
-                Share this single-use link with {fullName.trim()} so they can set their password.
-              </Text>
-              <label htmlFor="staff-invitation-link" className="text-small font-semibold">
-                Invitation link
-              </label>
-              <section className="flex items-center gap-2">
-                <input
-                  ref={linkInput}
-                  id="staff-invitation-link"
-                  value={inviteUrl}
-                  readOnly
-                  onFocus={(event) => event.currentTarget.select()}
-                  className="h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-white px-3 text-small focus-visible:outline focus-visible:outline-2 focus-visible:outline-cobalt-500"
-                />
-                <button
-                  type="button"
-                  aria-label="Copy invitation link"
-                  title="Copy invitation link"
-                  className={`${iconButtonClass} bg-cobalt-600 text-white [@media(hover:hover)]:hover:bg-cobalt-700`}
-                  onClick={() => void copyLink()}
-                >
-                  <CopyIcon width={18} height={18} strokeWidth={2} />
-                </button>
-              </section>
-              <output className="text-small font-medium" aria-live="polite">
-                {copyFeedback}
-              </output>
-            </VStack>
-          </Card>
+          <InvitationLink inviteUrl={inviteUrl} fullName={fullName.trim()} />
         ) : (
           <form onSubmit={submit}>
             <VStack gap={4}>

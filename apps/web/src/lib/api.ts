@@ -329,6 +329,8 @@ export const memberApi = {
       method: "POST",
       body: input,
     }),
+  renewInvite: (id: string) =>
+    request<{ inviteUrl: string }>(`/tenant/members/${id}/invite-link`, { method: "POST" }),
   update: (
     id: string,
     input: { fullName?: string; role?: UserRole; status?: UserStatus; branchIds?: string[] },

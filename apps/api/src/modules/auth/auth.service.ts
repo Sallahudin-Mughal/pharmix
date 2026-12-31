@@ -553,32 +553,38 @@ export class AuthService {
         return null;
       }
 
-      const user = await tx.user.findUnique({
-        where: { id: invite.userId },
-        select: userSelect,
-      });
-      if (!user || user.status === UserStatus.SUSPENDED) return null;
-
-      const updated = await tx.user.update({
-        where: { id: user.id },
+      const activated = await tx.user.updateMany({
+        where: { id: invite.userId, status: UserStatus.INVITED },
         data: {
           passwordHash,
           status: UserStatus.ACTIVE,
           ...(dto.fullName?.trim() ? { fullName: dto.fullName.trim() } : {}),
         },
-        select: userSelect,
       });
-
-      await tx.userInvite.update({
-        where: { id: invite.id },
+      if (activated.count === 0) return null;
+      // A renewal can replace the invite while acceptance waits for the user row.
+      const claimed = await tx.userInvite.updateMany({
+        where: {
+          id: invite.id,
+          tokenHash: parsed.hash,
+          acceptedAt: null,
+          expiresAt: { gt: new Date() },
+        },
         data: { acceptedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException("This invite link is invalid or has expired");
+      }
+      const updated = await tx.user.findUniqueOrThrow({
+        where: { id: invite.userId },
+        select: userSelect,
       });
 
       const refresh = this.tokens.createRefreshToken(parsed.tenantId);
       await tx.refreshToken.create({
         data: {
           tenantId: parsed.tenantId,
-          userId: user.id,
+          userId: updated.id,
           tokenHash: refresh.hash,
           expiresAt: refresh.expiresAt,
           ip: meta.ip ?? null,
@@ -593,10 +599,10 @@ export class AuthService {
 
       await this.audit.record(tx, {
         tenantId: parsed.tenantId,
-        actorUserId: user.id,
+        actorUserId: updated.id,
         action: "INVITE_ACCEPTED",
         entityType: "user",
-        entityId: user.id,
+        entityId: updated.id,
         ip: meta.ip,
       });
 
